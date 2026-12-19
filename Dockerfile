@@ -25,7 +25,7 @@ ARG APK_MIRROR=""
 # mirrors first and keeps the official CDN as the last fallback.
 RUN set -eu; \
     install_packages() { \
-      timeout -k 5 "${APK_TIMEOUT:-60}" apk add --no-cache tini ca-certificates tzdata; \
+      timeout -k 5 "${APK_TIMEOUT:-60}" apk add --no-cache tini ca-certificates tzdata su-exec; \
     }; \
     if [ -n "$APK_MIRROR" ]; then \
       APK_TIMEOUT=180; \
@@ -78,11 +78,9 @@ ENV NODE_ENV=production \
 VOLUME ["/data"]
 EXPOSE 18000
 
-# Drop privileges: the server only needs write access to /data. When mounting a
-# host directory instead of a named volume, chown it to the container user
-# (uid/gid of the `hares` account) or pass `user:` in compose.
-USER hares
-
+# The entrypoint starts as root so it can repair /data ownership on bind mounts
+# created by older root-running images, then drops privileges to `hares` with
+# su-exec before starting Node.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:'+(process.env.APP_PORT||18000)+'/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 

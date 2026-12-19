@@ -684,7 +684,7 @@ node tests/edgeone.test.mjs
 - **面板直连端口**：宿主机 `18000` 与容器 `18000` 一致，不占用 80/443；
 - **首次启动自动生成管理员密码**：未设置 `ADMIN_PASSWORD` 时写入 `/data/admin-password`，并打印到容器日志；
 - **公网 HTTPS**：请使用 NAS 上已有的 Nginx / Caddy / 路由器反向代理到 `http://<NAS IP>:18000`。本项目不管理宿主机反代，也不处理证书。
-- **非 root 运行**：镜像默认使用内置用户 `hares`（无登录 shell）运行，仅需 `/data` 可写。命名卷首次挂载会自动继承镜像内 `/data` 的属主；若改用宿主机目录绑定挂载，请先执行 `chown -R <uid>:<gid> ./data`（容器内 `id hares` 可查看 uid/gid），或在 `docker-compose.yml` 中显式指定 `user:`。
+- **非 root 运行**：镜像默认以极小的 root 权限启动入口脚本，入口脚本会把 `/data` 的所有者修正为内置用户 `hares`（兼容旧版 root 镜像留下的目录），然后通过 `su-exec` 降权运行 Node。仅 `/data` 需要可写；若挂载的是宿主机目录且文件系统不支持 `chown`（如 cifs），请预先执行 `chown -R <uid>:<gid> ./data` 或在 `docker-compose.yml` 中显式指定 `user:`。
 
 ### 端口规划
 

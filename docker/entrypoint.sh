@@ -7,6 +7,16 @@ DATA_DIR="${HARES_DATA_DIR:-/data}"
 APP_PORT="${APP_PORT:-18000}"
 export DATA_DIR APP_PORT
 
+# Older images ran as root and left root-owned files in bind-mounted data
+# directories. Running as root here lets us hand /data back to the unprivileged
+# `hares` user before dropping privileges; otherwise cat/state writes fail with
+# EACCES and the container restarts in a loop.
+if [ "$(id -u)" -eq 0 ]; then
+  mkdir -p "$DATA_DIR/assets"
+  chown -R hares:hares "$DATA_DIR" 2>/dev/null || \
+    echo "[hares-panel] 警告：无法将 $DATA_DIR 所有者调整为 hares，请检查挂载目录权限" >&2
+fi
+
 mkdir -p "$DATA_DIR/assets"
 
 # Generate an admin password on first boot instead of shipping a default one.
@@ -32,6 +42,9 @@ if [ -z "${ADMIN_PASSWORD:-}" ]; then
     ADMIN_PASSWORD="$(generate_password)"
     printf '%s\n' "$ADMIN_PASSWORD" > "$DATA_DIR/admin-password"
     chmod 600 "$DATA_DIR/admin-password" 2>/dev/null || true
+    if [ "$(id -u)" -eq 0 ]; then
+      chown hares:hares "$DATA_DIR/admin-password" 2>/dev/null || true
+    fi
     echo "============================================================"
     echo " Hares-Panel 首次启动，已自动生成管理员密码（复制下面这一行，不要带空格）："
     echo "$ADMIN_PASSWORD"
@@ -43,4 +56,7 @@ if [ -z "${ADMIN_PASSWORD:-}" ]; then
 fi
 
 echo "[hares-panel] 启动 Node HTTP 服务（容器端口 $APP_PORT）"
+if [ "$(id -u)" -eq 0 ]; then
+  exec su-exec hares node /app/server/index.mjs
+fi
 exec node /app/server/index.mjs

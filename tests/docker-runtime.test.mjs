@@ -226,6 +226,17 @@ await test('persists the session secret and data across a restart', async () => 
   }
 })
 
+await test('Docker entrypoint repairs /data ownership before dropping privileges', () => {
+  const dockerfile = fs.readFileSync(path.join(root, 'Dockerfile'), 'utf8')
+  const entrypoint = fs.readFileSync(path.join(root, 'docker/entrypoint.sh'), 'utf8')
+  // The container must start as root so it can chown bind-mounted data left by
+  // older root images, then drop to the unprivileged `hares` user.
+  assert.doesNotMatch(dockerfile, /^\s*USER\s+hares\s*$/m)
+  assert.match(dockerfile, /apk add --no-cache tini ca-certificates tzdata su-exec/)
+  assert.match(entrypoint, /chown -R hares:hares "\$DATA_DIR"/)
+  assert.match(entrypoint, /exec su-exec hares node \/app\/server\/index\.mjs/)
+})
+
 await test('Docker GitHub Actions workflow builds multi-arch image and pushes to Docker Hub', () => {
   const workflow = fs.readFileSync(path.join(root, '.github/workflows/docker-release.yml'), 'utf8')
   assert.match(workflow, /tags:\s*\n\s*-\s*'v\*'/)

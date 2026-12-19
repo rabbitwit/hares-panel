@@ -2,6 +2,12 @@
 
 所有值得注意的改动都会记录在此文件。格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.0.0/)，并遵循[语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.1.5]
+
+### 修复
+
+- **Docker 容器升级后反复重启 / `cat: can't open '/data/admin-password': Permission denied`**：0.1.4 将镜像改为 `USER hares` 后，旧版 root 镜像在绑定挂载目录里留下的 `admin-password`（`600`）等文件仍归 root 所有，新镜像入口脚本以非 root 身份读取时失败。现改为入口脚本以 root 启动，先将 `/data` 所有者递归修正为 `hares`，再通过 `su-exec hares` 以非 root 身份运行 Node 服务；同时补充回归测试。
+
 ## [0.1.4]
 
 ### 新增
@@ -19,7 +25,7 @@
 
 - **安全加固**：状态写入与同步数据会过滤畸形数组项并限制 UTF-8 字节数；`/api/update?force=1` 需要管理员登录；自托管运行时不再信任伪造的转发头；上传的 SVG 通过独立响应 CSP 与 `Content-Disposition: attachment` 禁止在本源执行脚本；同步备份导入默认剥离自定义 JS / 页脚 HTML，需管理员显式确认。
 - **稳定性与体验**：修复站点设置面板在自动保存时重置草稿、图标搜索竞态、壁纸亮度检测大图内存占用、非毛玻璃模式下仍启用 `backdrop-filter` 的性能问题；设置面板改为按需加载，生产构建拆分第三方依赖并升级到 Vite 7（`npm audit` 0 漏洞）。
-- **Docker / 构建**：运行时镜像改为非 root 用户；Node 版本门禁改为按数字比较版本号（修复 `26.9.0` 被误判为高于 `26.15.1` 的问题）；开发服务器默认只监听 `127.0.0.1`。
+- **Docker / 构建**：运行时镜像改为非 root 用户运行（entrypoint 在降权前修正 `/data` 属主，兼容旧版 root 容器遗留的挂载目录）；Node 版本门禁改为按数字比较版本号（修复 `26.9.0` 被误判为高于 `26.15.1` 的问题）；开发服务器默认只监听 `127.0.0.1`。
 - **毛玻璃卡片/图标磁贴圆角锯齿与不均匀亮边**：原先毛玻璃的 1px 边框是真实 `border`，与填充、`backdrop-filter` 共用同一个圆角盒。Chromium 在圆角处把描边与模糊裁剪一起抗锯齿，边缘出现锯齿与局部亮斑；而且 1px 边框会让 padding box 内缩，`inset: 0` 的模糊伪元素却继承外圈圆角，角上对不齐。现改为：玻璃元素（`.nav-glass-tile.is-glass`、`.nav-card-glass.is-card-glass`）去掉 `border`，填充与模糊（`blur(var(--card-blur, 14px)) brightness(1.22)`，浅色 `blur(14px)`）保持不变，1px 边框改由 `::after` 的 `box-shadow: inset 0 0 0 1px` 绘制（深色 `rgba(255,255,255,0.3)`、悬停 `0.4`；浅色 `0.6`、悬停 `0.7`），悬停填充色不变。同时移除 `shadow-glow` 里 `0 0 0 1px` 的悬停白圈，只保留柔光。
 
 ## [0.1.3]

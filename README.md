@@ -28,7 +28,7 @@ Hares-Panel 是一个面向 NAS、家庭服务器和云主机的导航首页。�
 | 自动图标 | 优先读取目标网站自身 favicon；失败时使用 [favicon-api](https://github.com/xinac721/favicon-api) |
 | 服务端存储 | 导航数据保存到 Cloudflare KV / D1、Vercel Upstash Redis、EdgeOne Blob 或 Docker 本地文件；启动即从 API 读取 |
 | 对象存储 | 图片与图标保存到 Cloudflare R2（或未绑 R2 时回退到 KV）、Vercel Blob、EdgeOne Blob 或 Docker 本地 `assets/`，数据库只存 URL 与对象 key |
-| 自托管 | Docker 一键部署，直连高位端口（默认 18000）；容器以非 root 用户运行，状态与图片持久化到 `./data` |
+| 自托管 | Docker 一键部署，直连高位端口（默认 18000）；Node 进程以非 root 用户运行，状态与图片持久化到 `./data` |
 | 版本更新 | 「关于」页自动检查 Docker Hub 镜像与 GitHub 源码版本，发现新版本时显示提示和升级入口 |
 | 管理员认证 | 密码来自环境变量 `ADMIN_PASSWORD`；HMAC 签名令牌，7 天滑动有效期（访问自动续期） |
 | 个人资料 | 管理员可自定义头像与显示名称，支持图片 URL、本地上传或图库引用，显示在右上角账户菜单 |
