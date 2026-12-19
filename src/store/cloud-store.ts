@@ -141,12 +141,12 @@ export const useCloudStore = create<CloudState>()(
               }
               return
             } catch (error) {
-              if (!(error instanceof CloudApiError && error.status === 401)) {
-                // Token might be valid but the request failed; fall back to the
-                // public projection instead of silently showing stale data.
-                set({ token: null, expiresAt: null, error: errorMessage(error, '读取服务端数据失败') })
-              } else {
+              if (error instanceof CloudApiError && error.status === 401) {
                 set({ token: null, expiresAt: null })
+              } else {
+                // Transient failure: keep the stored token so a later retry can
+                // reuse it, and surface the error instead of logging the admin out.
+                set({ error: errorMessage(error, '读取服务端数据失败') })
               }
             }
           }
@@ -249,6 +249,7 @@ export const useCloudStore = create<CloudState>()(
               busy: false,
               error: '登录已过期，请重新登录',
             })
+            useSessionStore.getState().clearSession()
           } else {
             set({ busy: false, error: errorMessage(error, '保存到服务端失败') })
           }

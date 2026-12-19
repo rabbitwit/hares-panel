@@ -79,13 +79,18 @@ export function IconPicker({
       setRemoteLoading(false)
       return
     }
+    let cancelled = false
     const timer = window.setTimeout(async () => {
       setRemoteLoading(true)
       const results = await searchRemoteIcons(normalized, 60)
+      if (cancelled) return
       setRemoteIcons(results)
       setRemoteLoading(false)
     }, 550)
-    return () => window.clearTimeout(timer)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
   }, [open, query])
 
   const iconAssets = gallery.filter((asset) => asset.category === 'icon')

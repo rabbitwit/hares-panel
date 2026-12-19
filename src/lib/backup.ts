@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { demoData } from '@/data/demo'
-import type { AppData, BackupFile, NavGroup, NavItem } from '@/types'
+import { normalizeUrl } from '@/lib/utils'
+import type { AppData, BackupFile, NavGroup, NavItem, SiteConfig } from '@/types'
 
 const openModeSchema = z
   .enum(['new', 'self', 'window'])
@@ -13,6 +14,7 @@ const wallpaperSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('preset'), presetId: z.string().min(1) }),
   z.object({ type: z.literal('url'), url: z.string() }),
   z.object({ type: z.literal('gallery'), assetId: z.string().min(1) }),
+  z.object({ type: z.literal('bing') }),
 ])
 
 const configSchema = z
@@ -23,6 +25,7 @@ const configSchema = z
     adminName: z.string().max(40),
     adminAvatar: z.string().max(2_500_000),
     showLogo: z.boolean(),
+    showLogoMark: z.boolean(),
     showClock: z.boolean(),
     showSeconds: z.boolean(),
     showDate: z.boolean(),
@@ -33,12 +36,16 @@ const configSchema = z
     defaultEngineId: z.string(),
     searchInNewTab: z.boolean(),
     wallpaper: wallpaperSchema,
+    bingWallpaperUrl: z.string().max(2000),
     wallpaperBlur: z.number().min(0).max(60),
     overlayOpacity: z.number().min(0).max(100),
     appearance: appearanceSchema,
     defaultCardStyle: cardStyleSchema,
     cardRadius: z.number().min(0).max(48),
+    iconRadiusEnabled: z.boolean(),
+    iconRadius: z.number().min(0).max(48),
     glowEffect: z.boolean(),
+    glassEffect: z.boolean(),
     showSystemStatus: z.boolean(),
     systemStatusTitle: z.string().max(80),
     footerEnabled: z.boolean(),
@@ -132,11 +139,17 @@ export interface ParsedBackup {
 }
 
 export function serializeBackup(data: AppData): string {
+  // Never export per-instance sync credentials: backups are commonly shared
+  // or stored in public places, and `syncPassword` is another instance's
+  // admin password.
+  const safeConfig: Partial<SiteConfig> = { ...data.config }
+  delete safeConfig.syncRemoteUrl
+  delete safeConfig.syncPassword
   const backup: BackupFile = {
     app: 'hares-panel',
     version: 1,
     exportedAt: new Date().toISOString(),
-    config: data.config,
+    config: safeConfig as SiteConfig,
     groups: data.groups,
     items: data.items,
     searchEngines: data.searchEngines,
@@ -274,15 +287,31 @@ function parseHaresBackup(json: unknown): ParsedBackup {
   const groupIds = new Set(groups.map((group) => group.id))
   const items = backup.items
     .filter((item) => groupIds.has(item.groupId))
-    .map((item) => ({ ...item }))
+    .map((item) => ({
+      ...item,
+      url: normalizeUrl(item.url),
+      lanUrl: normalizeUrl(item.lanUrl),
+    }))
     .sort((a, b) => a.sort - b.sort)
   const gallery = backup.gallery
+  // Older exports (and hand-crafted backups) may still carry sync credentials;
+  // importing a backup must never configure sync to an arbitrary remote host.
+  const importedConfig = { ...backup.config }
+  delete importedConfig.syncRemoteUrl
+  delete importedConfig.syncPassword
   const data: AppData = {
-    config: { ...demoData.config, ...backup.config },
+    config: {
+      ...demoData.config,
+      ...importedConfig,
+      syncRemoteUrl: '',
+      syncPassword: '',
+    },
     groups,
     items,
     searchEngines: backup.searchEngines.length
       ? backup.searchEngines
+        .map((engine) => ({ ...engine, url: normalizeUrl(engine.url) }))
+        .filter((engine) => engine.url)
         .sort((a, b) => a.sort - b.sort)
         .map((engine, index) => ({ ...engine, sort: index }))
       : demoData.searchEngines,
@@ -403,8 +432,8 @@ function addFlatNasItem(
     groupId,
     title,
     description: flatNasDescription(raw),
-    url,
-    lanUrl,
+    url: normalizeUrl(url),
+    lanUrl: normalizeUrl(lanUrl),
     icon: iconResult.icon,
     iconColor: cssColor(raw.iconColor ?? raw.color),
     badge: clip(firstString(raw.badge, raw.tag), 30),
@@ -849,8 +878,8 @@ function parseSunPanelBackup(json: Record<string, unknown>): ParsedBackup {
           120,
         ),
         description: clip(asString(child.description), 500),
-        url,
-        lanUrl,
+        url: normalizeUrl(url),
+        lanUrl: normalizeUrl(lanUrl),
         icon: iconResult.icon,
         iconColor: cssColor(child.iconColor),
         badge: clip(firstString(child.badge, child.tag), 30),

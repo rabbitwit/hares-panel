@@ -1,4 +1,5 @@
-import { useEffect } from 'react'
+import { Suspense, lazy, useEffect } from 'react'
+import { Loader2 } from 'lucide-react'
 import {
   Cloud,
   DatabaseBackup,
@@ -21,16 +22,36 @@ import {
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { SiteSettingsPanel } from '@/components/nav/settings/site-settings'
-import { ProfileSettingsPanel } from '@/components/nav/settings/profile-settings'
-import { AppearanceSettingsPanel } from '@/components/nav/settings/appearance-settings'
-import { SearchSettingsPanel } from '@/components/nav/settings/search-settings'
-import { ContentSettingsPanel } from '@/components/nav/settings/content-settings'
-import { MediaSettingsPanel } from '@/components/nav/settings/media-settings'
-import { CloudSettingsPanel } from '@/components/nav/settings/cloud-settings'
-import { SyncSettingsPanel } from '@/components/nav/settings/sync-settings'
-import { BackupSettingsPanel } from '@/components/nav/settings/backup-settings'
-import { AboutSettingsPanel } from '@/components/nav/settings/about-settings'
+const SiteSettingsPanel = lazy(() =>
+  import('@/components/nav/settings/site-settings').then((m) => ({ default: m.SiteSettingsPanel })),
+)
+const ProfileSettingsPanel = lazy(() =>
+  import('@/components/nav/settings/profile-settings').then((m) => ({ default: m.ProfileSettingsPanel })),
+)
+const AppearanceSettingsPanel = lazy(() =>
+  import('@/components/nav/settings/appearance-settings').then((m) => ({ default: m.AppearanceSettingsPanel })),
+)
+const SearchSettingsPanel = lazy(() =>
+  import('@/components/nav/settings/search-settings').then((m) => ({ default: m.SearchSettingsPanel })),
+)
+const ContentSettingsPanel = lazy(() =>
+  import('@/components/nav/settings/content-settings').then((m) => ({ default: m.ContentSettingsPanel })),
+)
+const MediaSettingsPanel = lazy(() =>
+  import('@/components/nav/settings/media-settings').then((m) => ({ default: m.MediaSettingsPanel })),
+)
+const CloudSettingsPanel = lazy(() =>
+  import('@/components/nav/settings/cloud-settings').then((m) => ({ default: m.CloudSettingsPanel })),
+)
+const SyncSettingsPanel = lazy(() =>
+  import('@/components/nav/settings/sync-settings').then((m) => ({ default: m.SyncSettingsPanel })),
+)
+const BackupSettingsPanel = lazy(() =>
+  import('@/components/nav/settings/backup-settings').then((m) => ({ default: m.BackupSettingsPanel })),
+)
+const AboutSettingsPanel = lazy(() =>
+  import('@/components/nav/settings/about-settings').then((m) => ({ default: m.AboutSettingsPanel })),
+)
 import { useAppStore } from '@/store/app-store'
 import { useSessionStore } from '@/store/session-store'
 import { useUiStore, type SettingsTab } from '@/store/ui-store'
@@ -232,7 +253,16 @@ export function SettingsDialog() {
             </div>
 
             <div className="styled-scrollbar settings-scroll min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6 sm:py-6">
-              <SettingsPanel tab={activeTab} />
+              <Suspense
+                fallback={
+                  <div className="flex items-center justify-center gap-2 py-16 text-xs text-muted-foreground">
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    正在加载设置…
+                  </div>
+                }
+              >
+                <SettingsPanel tab={activeTab} />
+              </Suspense>
               <div className="mt-8 flex flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-4 text-[10px] text-muted-foreground">
                 <span className="flex items-center gap-1.5">
                   <ShieldCheck className="h-3 w-3 text-emerald-500" />

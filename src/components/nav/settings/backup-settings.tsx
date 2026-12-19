@@ -47,6 +47,12 @@ export function BackupSettingsPanel() {
   const [resetOpen, setResetOpen] = useState(false)
   const [reading, setReading] = useState(false)
   const [importing, setImporting] = useState(false)
+  const [allowScripts, setAllowScripts] = useState(false)
+
+  const importHasActiveContent = Boolean(
+    pendingImport?.parsed.data.config.customJs?.trim() ||
+      pendingImport?.parsed.data.config.footerHtml?.trim(),
+  )
 
   const gallerySize = gallery.reduce((sum, asset) => sum + asset.size, 0)
   const cloudAssets = Boolean(info?.assets)
@@ -71,6 +77,7 @@ export function BackupSettingsPanel() {
     try {
       const text = await file.text()
       const parsed = parseBackupFile(text)
+      setAllowScripts(false)
       setPendingImport({ parsed, filename: file.name })
     } catch (error) {
       toast.error(error instanceof Error ? error.message : '读取备份失败')
@@ -83,7 +90,18 @@ export function BackupSettingsPanel() {
   const confirmImport = async () => {
     if (!pendingImport) return
     setImporting(true)
-    importData(pendingImport.parsed.data)
+    const parsedData = pendingImport.parsed.data
+    // Custom JS / footer HTML can execute arbitrary code in every visitor's
+    // browser. A backup must not enable it silently; strip it unless the admin
+    // explicitly opts in.
+    const importedData =
+      importHasActiveContent && !allowScripts
+        ? {
+            ...parsedData,
+            config: { ...parsedData.config, customJs: '', footerHtml: '' },
+          }
+        : parsedData
+    importData(importedData)
     const ok = await push()
     setImporting(false)
     setPendingImport(null)
@@ -249,7 +267,15 @@ export function BackupSettingsPanel() {
         </div>
       </SettingsSection>
 
-      <AlertDialog open={Boolean(pendingImport)} onOpenChange={(value) => !value && setPendingImport(null)}>
+      <AlertDialog
+        open={Boolean(pendingImport)}
+        onOpenChange={(value) => {
+          if (!value) {
+            setPendingImport(null)
+            setAllowScripts(false)
+          }
+        }}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>导入这份备份？</AlertDialogTitle>
@@ -289,6 +315,23 @@ export function BackupSettingsPanel() {
                     {warning}
                   </div>
                 ))}
+                {importHasActiveContent && (
+                  <div className="space-y-2 rounded-lg border border-red-500/25 bg-red-500/10 px-2.5 py-2 text-[10px] leading-relaxed text-red-700 dark:text-red-200">
+                    <div className="flex gap-2">
+                      <ShieldAlert className="mt-0.5 h-3 w-3 shrink-0" />
+                      这份备份包含自定义 JS 或页脚 HTML，导入后会在所有访问者的浏览器中执行。默认不会导入这两项。
+                    </div>
+                    <label className="flex cursor-pointer items-center gap-2 font-medium">
+                      <input
+                        type="checkbox"
+                        checked={allowScripts}
+                        onChange={(event) => setAllowScripts(event.target.checked)}
+                        className="h-3.5 w-3.5 accent-red-500"
+                      />
+                      我确认并同时导入自定义 JS / 页脚 HTML
+                    </label>
+                  </div>
+                )}
                 <div className="flex gap-2 rounded-lg border border-amber-500/20 bg-amber-500/10 px-2.5 py-2 text-[10px] leading-relaxed text-amber-700 dark:text-amber-200">
                   <ShieldAlert className="mt-0.5 h-3 w-3 shrink-0" />
                   备份只保存图片地址，不含图片二进制；跨部署迁移时请同步图片存储（R2 / Blob / Docker `data/assets`），或重新上传图片。
@@ -298,7 +341,10 @@ export function BackupSettingsPanel() {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={importing}>取消</AlertDialogCancel>
-            <AlertDialogAction disabled={importing} onClick={() => void confirmImport()}>
+            <AlertDialogAction
+              disabled={importing}
+              onClick={() => void confirmImport()}
+            >
               {importing ? '导入中…' : '确认导入'}
             </AlertDialogAction>
           </AlertDialogFooter>

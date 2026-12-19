@@ -20,6 +20,8 @@ export const GITHUB_REPOSITORY = 'rabbitwit/hares-panel'
 const DOCKER_HUB_TAGS_URL = `https://hub.docker.com/v2/repositories/${DOCKER_HUB_IMAGE}/tags?page_size=100&ordering=last_updated`
 const GITHUB_PACKAGE_URL = `https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main/package.json`
 const JSDELIVR_PACKAGE_URL = `https://cdn.jsdelivr.net/gh/${GITHUB_REPOSITORY}@main/package.json`
+const GITHUB_CHANGELOG_URL = `https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main/CHANGELOG.md`
+const JSDELIVR_CHANGELOG_URL = `https://cdn.jsdelivr.net/gh/${GITHUB_REPOSITORY}@main/CHANGELOG.md`
 const REQUEST_TIMEOUT_MS = 8_000
 // The project releases infrequently; 12 hours keeps registry traffic low while
 // still picking up new versions the same day. Manual checks bypass this cache.
@@ -27,6 +29,8 @@ const CACHE_TTL_MS = 12 * 60 * 60 * 1000
 // When upstream is unreachable, avoid retrying on every page load.
 const FAILURE_RETRY_MS = 10 * 60 * 1000
 const VERSION_PATTERN = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/
+const CHANGELOG_HEADING_PATTERN = /^##\s+\[?v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)]?(?:\s|$)/
+const MAX_CHANGELOG_LENGTH = 20_000
 
 export type UpdateSource = 'docker-hub' | 'github' | 'docker-hub+github'
 
@@ -37,6 +41,8 @@ export interface LatestRelease {
   source: UpdateSource
   publishedAt: number | null
   checkedAt: number
+  /** Markdown section for the latest version from CHANGELOG.md, when available. */
+  changelog: string | null
 }
 
 interface ParsedVersion {
@@ -112,6 +118,41 @@ export function compareVersions(left: string, right: string): number {
   return comparePrerelease(a.prerelease, b.prerelease)
 }
 
+/**
+ * Extracts the `## [x.y.z]` section for a version from CHANGELOG.md.
+ * Returns null when the version is not documented yet.
+ */
+export function parseChangelogSection(markdown: string, version: string): string | null {
+  const target = normalizeVersion(version)
+  if (!target) return null
+  const lines = markdown.replace(/\r\n?/g, '\n').split('\n')
+  let start = -1
+  for (let index = 0; index < lines.length; index += 1) {
+    const match = CHANGELOG_HEADING_PATTERN.exec(lines[index].trim())
+    if (!match) continue
+    if (normalizeVersion(match[1]) === target) {
+      start = index + 1
+      break
+    }
+  }
+  if (start < 0) return null
+
+  let end = lines.length
+  for (let index = start; index < lines.length; index += 1) {
+    const line = lines[index].trim()
+    if (/^##\s+/.test(line) || /^---\s*$/.test(line)) {
+      end = index
+      break
+    }
+  }
+  let section = lines.slice(start, end).join('\n').trim()
+  if (!section) return null
+  if (section.length > MAX_CHANGELOG_LENGTH) {
+    section = `${section.slice(0, MAX_CHANGELOG_LENGTH).trimEnd()}\n…`
+  }
+  return section
+}
+
 async function fetchJson(url: string): Promise<unknown> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
@@ -122,6 +163,21 @@ async function fetchJson(url: string): Promise<unknown> {
     })
     if (!response.ok) throw new Error(`${url} responded with ${response.status}`)
     return (await response.json()) as unknown
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function fetchText(url: string): Promise<string> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
+  try {
+    const response = await fetch(url, {
+      headers: { accept: 'text/plain' },
+      signal: controller.signal,
+    })
+    if (!response.ok) throw new Error(`${url} responded with ${response.status}`)
+    return await response.text()
   } finally {
     clearTimeout(timer)
   }
@@ -181,10 +237,12 @@ function pickLatest(candidates: VersionCandidate[]): VersionCandidate | null {
 }
 
 export async function fetchLatestRelease(): Promise<LatestRelease> {
-  const [dockerHub, github, jsdelivr] = await Promise.allSettled([
+  const [dockerHub, github, jsdelivr, githubChangelog, jsdelivrChangelog] = await Promise.allSettled([
     fetchJson(DOCKER_HUB_TAGS_URL).then(dockerHubCandidates),
     fetchJson(GITHUB_PACKAGE_URL).then(packageCandidate),
     fetchJson(JSDELIVR_PACKAGE_URL).then(packageCandidate),
+    fetchText(GITHUB_CHANGELOG_URL),
+    fetchText(JSDELIVR_CHANGELOG_URL),
   ])
 
   const candidates: VersionCandidate[] = []
@@ -210,6 +268,13 @@ export async function fetchLatestRelease(): Promise<LatestRelease> {
         ? 'docker-hub'
         : 'github'
 
+  const changelogMarkdown =
+    githubChangelog.status === 'fulfilled'
+      ? githubChangelog.value
+      : jsdelivrChangelog.status === 'fulfilled'
+        ? jsdelivrChangelog.value
+        : null
+
   return {
     latestVersion: best.version,
     latestTag: best.tag,
@@ -217,6 +282,7 @@ export async function fetchLatestRelease(): Promise<LatestRelease> {
     source,
     publishedAt: best.publishedAt,
     checkedAt: Date.now(),
+    changelog: changelogMarkdown ? parseChangelogSection(changelogMarkdown, best.version) : null,
   }
 }
 

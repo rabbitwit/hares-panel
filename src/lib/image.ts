@@ -4,6 +4,8 @@ import { useCloudStore } from '@/store/cloud-store'
 import type { AssetCategory, GalleryAsset } from '@/types'
 
 const MAX_SOURCE_SIZE = 20 * 1024 * 1024
+const MAX_SVG_SIZE = 256 * 1024
+const MAX_GIF_SIZE = 5 * 1024 * 1024
 const ICON_MAX = 512
 const WALLPAPER_MAX = 2560
 
@@ -44,6 +46,14 @@ export async function processImage(file: File, category: AssetCategory): Promise
   const original = await readFile(file)
 
   if (file.type === 'image/svg+xml' || file.type === 'image/gif') {
+    // These formats are kept byte-for-byte (no canvas re-encode), so enforce
+    // tighter limits to avoid storing oversized raw files.
+    if (file.type === 'image/svg+xml' && file.size > MAX_SVG_SIZE) {
+      throw new Error(`SVG 图标不能超过 ${formatBytes(MAX_SVG_SIZE, 0)}`)
+    }
+    if (file.type === 'image/gif' && file.size > MAX_GIF_SIZE) {
+      throw new Error(`GIF 图片不能超过 ${formatBytes(MAX_GIF_SIZE, 0)}`)
+    }
     return {
       dataUrl: original,
       width: 0,

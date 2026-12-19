@@ -10,10 +10,13 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
+import { assertSafeNode } from './node-version-guard.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const tempDir = path.join(root, '.build-tmp')
 fs.mkdirSync(tempDir, { recursive: true })
+
+assertSafeNode('docker')
 
 const env = {
   ...process.env,

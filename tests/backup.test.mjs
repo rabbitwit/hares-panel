@@ -19,7 +19,7 @@ await build({
   tsconfig: path.join(root, 'tsconfig.json'),
 })
 
-const { parseBackupFile } = await import(pathToFileURL(outfile).href + `?t=${Date.now()}`)
+const { parseBackupFile, serializeBackup } = await import(pathToFileURL(outfile).href + `?t=${Date.now()}`)
 
 let passed = 0
 let failed = 0
@@ -456,6 +456,66 @@ await test('rejects unrelated JSON files', () => {
     () => parseBackupFile(JSON.stringify({ hello: 'world' })),
     /无法识别的备份文件/,
   )
+})
+
+await test('serializeBackup strips sync credentials and round-trips bing wallpaper and newer config fields', () => {
+  const exported = serializeBackup({
+    config: {
+      siteName: 'Hares',
+      syncRemoteUrl: 'https://remote.example.com',
+      syncPassword: 'remote-admin-password',
+      wallpaper: { type: 'bing' },
+      bingWallpaperUrl: 'https://api.bimg.cc/today',
+      showLogoMark: true,
+      iconRadiusEnabled: false,
+      iconRadius: 6,
+      glassEffect: true,
+    },
+    groups: [{ id: 'g', name: 'G', description: '', style: 'inherit', sort: 0, hidden: false, collapsed: false }],
+    items: [],
+    searchEngines: [],
+    gallery: [],
+  })
+  assert.doesNotMatch(exported, /syncPassword|remote-admin-password|syncRemoteUrl/)
+  const parsed = parseBackupFile(exported)
+  assert.equal(parsed.summary.source, 'hares-panel')
+  assert.deepEqual(parsed.data.config.wallpaper, { type: 'bing' })
+  assert.equal(parsed.data.config.bingWallpaperUrl, 'https://api.bimg.cc/today')
+  assert.equal(parsed.data.config.showLogoMark, true)
+  assert.equal(parsed.data.config.iconRadiusEnabled, false)
+  assert.equal(parsed.data.config.iconRadius, 6)
+  assert.equal(parsed.data.config.glassEffect, true)
+  assert.equal(parsed.data.config.syncRemoteUrl, '')
+  assert.equal(parsed.data.config.syncPassword, '')
+})
+
+await test('importing a backup ignores embedded sync credentials and rejects javascript URLs', () => {
+  const parsed = parseBackupFile(
+    JSON.stringify({
+      app: 'hares-panel',
+      version: 1,
+      exportedAt: '2026-01-01T00:00:00.000Z',
+      config: { syncRemoteUrl: 'https://evil.example', syncPassword: 'stolen' },
+      groups: [{ id: 'g', name: 'G', sort: 0 }],
+      items: [
+        {
+          id: 'i',
+          groupId: 'g',
+          title: 'Bad',
+          url: 'javascript:alert(1)',
+          lanUrl: 'https://ok.example/',
+          sort: 0,
+        },
+      ],
+      searchEngines: [{ id: 's', name: 'Bad', url: 'javascript:%s', sort: 0 }],
+      gallery: [],
+    }),
+  )
+  assert.equal(parsed.data.config.syncRemoteUrl, '')
+  assert.equal(parsed.data.config.syncPassword, '')
+  assert.equal(parsed.data.items[0].url, '')
+  assert.equal(parsed.data.items[0].lanUrl, 'https://ok.example/')
+  assert.equal(parsed.data.searchEngines.length, 0)
 })
 
 console.log(`\n${passed} passed, ${failed} failed\n`)

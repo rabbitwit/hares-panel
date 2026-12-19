@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { Loader2, Save, Upload } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -38,25 +38,6 @@ export function SiteSettingsPanel() {
   const [logoUrl, setLogoUrl] = useState(
     config.logoImage.startsWith('gallery:') ? '' : config.logoImage,
   )
-
-  useEffect(() => {
-    setDraft({
-      siteName: config.siteName,
-      siteTitle: config.siteTitle,
-      publicAccess: config.publicAccess,
-      showNetworkSwitch: config.showNetworkSwitch,
-      showSearch: config.showSearch,
-      searchPlaceholder: config.searchPlaceholder,
-      searchInNewTab: config.searchInNewTab,
-      defaultOpenMode: config.defaultOpenMode,
-      footerEnabled: config.footerEnabled,
-      footerText: config.footerText,
-      footerHtml: config.footerHtml,
-      customCss: config.customCss,
-      customJs: config.customJs,
-    })
-    setLogoUrl(config.logoImage.startsWith('gallery:') ? '' : config.logoImage)
-  }, [config])
 
   const save = (event: React.FormEvent) => {
     event.preventDefault()

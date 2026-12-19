@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { demoData } from '@/data/demo'
 import { rewriteLegacyGoogleFavicon } from '@/lib/favicon'
-import { generateId } from '@/lib/utils'
+import { generateId, normalizeUrl } from '@/lib/utils'
 import type {
   AppData,
   GalleryAsset,
@@ -60,12 +60,14 @@ export type AppStore = AppData & AppActions
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T
 
 function normalizeGroups(groups: NavGroup[]) {
-  return groups.map((group, index) => ({
-    ...group,
-    hidden: Boolean(group.hidden),
-    collapsed: Boolean(group.collapsed),
-    sort: index,
-  }))
+  return (Array.isArray(groups) ? groups : [])
+    .filter((group): group is NavGroup => Boolean(group) && typeof group === 'object')
+    .map((group, index) => ({
+      ...group,
+      hidden: Boolean(group.hidden),
+      collapsed: Boolean(group.collapsed),
+      sort: index,
+    }))
 }
 
 /** `window` was removed; migrate legacy cards to the new-tab mode. */
@@ -73,25 +75,52 @@ function normalizeOpenMode(value: string): NavItem['openMode'] {
   return value === 'self' ? 'self' : 'new'
 }
 
-function normalizeItem(item: NavItem): NavItem {
+function normalizeItem(item: Partial<NavItem>): NavItem {
   return {
-    id: item.id,
-    groupId: item.groupId,
-    title: item.title,
-    description: item.description,
-    url: item.url,
-    lanUrl: item.lanUrl,
+    id: typeof item.id === 'string' ? item.id : generateId('item'),
+    groupId: item.groupId ?? '',
+    title: item.title ?? '',
+    description: item.description ?? '',
+    url: normalizeUrl(item.url ?? ''),
+    lanUrl: normalizeUrl(item.lanUrl ?? ''),
     icon: rewriteLegacyGoogleFavicon(item.icon || ''),
-    iconColor: item.iconColor,
-    badge: item.badge,
-    openMode: normalizeOpenMode(item.openMode as string),
-    hidden: item.hidden,
-    sort: item.sort,
-    createdAt: item.createdAt,
+    iconColor: item.iconColor ?? '',
+    badge: item.badge ?? '',
+    openMode: normalizeOpenMode(item.openMode ?? ''),
+    hidden: Boolean(item.hidden),
+    sort: typeof item.sort === 'number' ? item.sort : 0,
+    createdAt: typeof item.createdAt === 'number' ? item.createdAt : Date.now(),
   }
 }
 
-function normalizeConfig(config: SiteConfig): SiteConfig {
+type SiteConfigInput = Omit<
+  SiteConfig,
+  | 'adminName'
+  | 'adminAvatar'
+  | 'showLogoMark'
+  | 'bingWallpaperUrl'
+  | 'iconRadiusEnabled'
+  | 'iconRadius'
+  | 'glowEffect'
+  | 'glassEffect'
+  | 'defaultOpenMode'
+> &
+  Partial<
+    Pick<
+      SiteConfig,
+      | 'adminName'
+      | 'adminAvatar'
+      | 'showLogoMark'
+      | 'bingWallpaperUrl'
+      | 'iconRadiusEnabled'
+      | 'iconRadius'
+      | 'glowEffect'
+      | 'glassEffect'
+      | 'defaultOpenMode'
+    >
+  >
+
+function normalizeConfig(config: SiteConfigInput): SiteConfig {
   return {
     ...config,
     adminName: config.adminName?.trim() || '管理员',
@@ -105,8 +134,33 @@ function normalizeConfig(config: SiteConfig): SiteConfig {
         : 16,
     glowEffect: config.glowEffect !== false,
     glassEffect: config.glassEffect === true,
-    defaultOpenMode: normalizeOpenMode(config.defaultOpenMode as string),
+    defaultOpenMode: normalizeOpenMode(config.defaultOpenMode ?? ''),
   }
+}
+
+function normalizeSearchEngines(engines: Partial<SearchEngine>[]) {
+  return (Array.isArray(engines) ? engines : [])
+    .filter(
+      (engine): engine is SearchEngine =>
+        Boolean(engine) &&
+        typeof engine === 'object' &&
+        typeof engine.id === 'string' &&
+        typeof engine.url === 'string',
+    )
+    .map((engine, index) => ({
+      ...engine,
+      url: normalizeUrl(engine.url),
+      sort: engine.sort ?? index,
+    }))
+    .filter((engine) => engine.url)
+}
+
+function isGalleryAsset(value: unknown): value is GalleryAsset {
+  return (
+    Boolean(value) &&
+    typeof value === 'object' &&
+    typeof (value as { id?: unknown }).id === 'string'
+  )
 }
 
 function normalizeGroupItems(items: NavItem[], groupId: string) {
@@ -362,18 +416,21 @@ export const useAppStore = create<AppStore>()((set, get) => ({
         set(() => {
           const groups = normalizeGroups(data.groups ?? [])
           const groupIds = new Set(groups.map((group) => group.id))
-          const items = (data.items ?? [])
-            .filter((item) => groupIds.has(item.groupId))
+          const items = (Array.isArray(data.items) ? data.items : [])
+            .filter(
+              (item): item is NavItem =>
+                Boolean(item) && typeof item === 'object' && groupIds.has(item.groupId),
+            )
             .map((item) => normalizeItem(item))
           return {
-            config: normalizeConfig({ ...createInitialState().config, ...data.config }),
+            config: normalizeConfig({
+              ...createInitialState().config,
+              ...(data.config && typeof data.config === 'object' ? data.config : {}),
+            }),
             groups,
             items,
-            searchEngines: (data.searchEngines ?? []).map((engine, index) => ({
-              ...engine,
-              sort: engine.sort ?? index,
-            })),
-            gallery: data.gallery ?? [],
+            searchEngines: normalizeSearchEngines(data.searchEngines ?? []),
+            gallery: (Array.isArray(data.gallery) ? data.gallery : []).filter(isGalleryAsset),
           }
         }),
 
@@ -382,20 +439,25 @@ export const useAppStore = create<AppStore>()((set, get) => ({
       /** Replaces the whole data set with the state fetched from the server. */
       applyRemoteState: (data) =>
         set(() => {
-          const groups = normalizeGroups((data.groups ?? []).map((group) => ({ ...group })))
+          const groups = normalizeGroups(data.groups ?? [])
           const groupIds = new Set(groups.map((group) => group.id))
-          const items = (data.items ?? [])
-            .filter((item) => groupIds.has(item.groupId))
+          const items = (Array.isArray(data.items) ? data.items : [])
+            .filter(
+              (item): item is NavItem =>
+                Boolean(item) && typeof item === 'object' && groupIds.has(item.groupId),
+            )
             .map((item) => normalizeItem(item))
           return {
-            config: normalizeConfig({ ...createInitialState().config, ...data.config }),
+            config: normalizeConfig({
+              ...createInitialState().config,
+              ...(data.config && typeof data.config === 'object' ? data.config : {}),
+            }),
             groups,
             items,
-            searchEngines: (data.searchEngines ?? []).map((engine, index) => ({
-              ...engine,
-              sort: engine.sort ?? index,
-            })),
-            gallery: (data.gallery ?? []).map((asset) => ({ ...asset })),
+            searchEngines: normalizeSearchEngines(data.searchEngines ?? []),
+            gallery: (Array.isArray(data.gallery) ? data.gallery : [])
+              .filter(isGalleryAsset)
+              .map((asset) => ({ ...asset })),
           }
         }),
 }))

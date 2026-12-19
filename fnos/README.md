@@ -38,9 +38,28 @@ fnos/
 
 应用包内嵌官方 Node.js **linux-x64** 运行时（与 `package.json` 的 `engines.node` 24.x 对齐）以及 `dist/` + `server-dist/`，运行时无需安装 Docker 或系统 Node。
 
-## 打包
+## 发布与打包
 
-需要 **Node.js 24** 和 [fnpack](https://developer.fnnas.com/docs/cli/fnpack/)（飞牛官方命令行工具）。首次打包会下载 Linux Node 二进制（缓存到仓库 `.tmp/fnos-node/`）。
+官方 `.fpk` 由 GitHub Actions 构建并发布到 [GitHub Releases](https://github.com/rabbitwit/hares-panel/releases)：
+
+- 推送 `v*` 标签（例如 `v0.1.4`，需与 `package.json` 的 `version` 一致）会自动触发 `.github/workflows/fnos-release.yml`；
+- 工作流使用 Node.js 24 构建前端/服务端、下载 Linux x64 Node 运行时、调用 fnpack 打包，并把 `hares-panel-vX.Y.Z.fpk` 上传到对应 Release；
+- 也可以在 GitHub Actions 页面手动触发 **Build fnOS Package** 并填写已有标签。
+
+安装时直接从 Releases 下载对应版本的 `.fpk`，在飞牛应用中心手动安装即可，无需本地打包。
+
+### 可选：配置签名
+
+未配置签名证书时，工作流会使用 `fnpack build --nosign` 生成未签名包，适合手动安装和测试。如需签名，在仓库 **Settings → Secrets and variables → Actions** 添加：
+
+- `FNPACK_KEY`：开发者私钥（PEM 文本）
+- `FNPACK_CERT`：开发者证书（PEM 文本）
+
+工作流检测到两个 Secret 后会改用 `fnpack build --key ... --cert ...` 生成签名包。
+
+### 本地开发构建（可选）
+
+本地调试时仍可使用仓库里的打包脚本，需要 **Node.js 24** 和 [fnpack](https://developer.fnnas.com/docs/cli/fnpack/)。首次打包会下载 Linux Node 二进制（缓存到仓库 `.tmp/fnos-node/`）。
 
 Windows 请用 `build.cmd`（内部以 Bypass 调用 `build.ps1`，不受执行策略拦截）：
 
@@ -57,7 +76,7 @@ Windows 请用 `build.cmd`（内部以 Bypass 调用 `build.ps1`，不受执行�
 FNPACK=/path/to/fnpack ./build.sh
 ```
 
-生成的 `hares-panel.fpk` 就在本目录下（体积约数十 MB，含 Node 运行时，不提交到 Git）。
+生成的 `hares-panel.fpk` 就在本目录下（体积约数十 MB，含 Node 运行时，不提交到 Git，仅用于本地测试；正式发布请使用 GitHub Releases）。
 
 可用环境变量覆盖捆绑的 Node 版本：
 
@@ -78,7 +97,7 @@ $env:HARES_FNOS_NODE_VERSION = "24.11.0"
 
 ## 升级
 
-修改项目根目录 `package.json` 的 `version` 后，同步 `package-lock.json` 的版本，再重新打包安装即可（打包脚本会自动把版本同步到 `manifest`）；`${TRIM_PKGVAR}/data` 不会被清空。
+发布新版本时，GitHub Actions 会自动构建新的 `.fpk` 并上传到 GitHub Releases；在飞牛应用中心安装新版本 `.fpk` 即可，`${TRIM_PKGVAR}/data` 不会被清空。版本号来自 `package.json`，打包脚本会自动同步到 `manifest`。
 
 从 Docker 版 `.fpk` 换到本原生包不属于普通升级：请卸载旧应用后再安装。若卸载时选择「保留数据」，新包仍使用同一 `${TRIM_PKGVAR}/data`，导航数据可以接上。
 

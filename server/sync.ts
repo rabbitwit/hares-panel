@@ -137,6 +137,22 @@ function cloneData<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T
 }
 
+const textEncoder = new TextEncoder()
+
+function utf8ByteLength(value: string): number {
+  return textEncoder.encode(value).byteLength
+}
+
+function sanitizeSyncData(value: SyncAppData): SyncAppData {
+  return {
+    config: isRecord(value.config) ? value.config : {},
+    groups: value.groups.filter(isRecord),
+    items: value.items.filter(isRecord),
+    searchEngines: value.searchEngines.filter(isRecord),
+    gallery: value.gallery.filter(isRecord) as unknown as SyncGalleryAsset[],
+  }
+}
+
 function readString(value: unknown): string {
   return typeof value === 'string' ? value.trim() : ''
 }
@@ -718,8 +734,7 @@ async function localAssetExists(
   if (asset.dataUrl.startsWith('data:')) return true
   // Vercel Blob objects are served from the CDN and cannot be read through the
   // asset store API, so an absolute URL means the object already exists.
-  if (config.assets.kind === 'blob' && /^https?:\/\//i.test(asset.dataUrl)) return true
-  return false
+  return config.assets.kind === 'blob' && /^https?:\/\//i.test(asset.dataUrl)
 }
 
 async function syncAssetsForUpload(
@@ -769,7 +784,16 @@ async function syncAssetsForUpload(
     try {
       const local = await readLocalAssetBytes(config, sourceAsset, options)
       if (local.bytes.byteLength > maxBytes) {
-        throw new SyncError(413, 'asset_too_large', '图片超过远端大小限制')
+        summary.failed += 1
+        addWarning(
+          summary,
+          `图片「${sourceAsset.name || sourceAsset.id}」上传失败：图片超过远端大小限制`,
+        )
+        gallery.push({
+          ...sourceAsset,
+          dataUrl: absoluteUrl(sourceAsset.dataUrl, options.localOrigin ?? ''),
+        })
+        continue
       }
       const key = pickAssetKey(sourceAsset, local.contentType, usedKeys)
       const uploaded = await uploadRemoteAsset(
@@ -847,7 +871,16 @@ async function syncAssetsForDownload(
     try {
       const original = await readRemoteAssetBytes(options, remote, sourceAsset, maxBytes)
       if (original.bytes.byteLength > maxBytes) {
-        throw new SyncError(413, 'asset_too_large', '图片超过本机大小限制')
+        summary.failed += 1
+        addWarning(
+          summary,
+          `图片「${sourceAsset.name || sourceAsset.id}」下载失败：图片超过本机大小限制`,
+        )
+        gallery.push({
+          ...sourceAsset,
+          dataUrl: absoluteUrl(sourceAsset.dataUrl, remote.origin),
+        })
+        continue
       }
       const key = pickAssetKey(sourceAsset, original.contentType, usedKeys)
       const stored = await config.assets.putAsset(key, original.bytes, original.contentType)
@@ -879,7 +912,7 @@ async function pushRemoteState(
 ): Promise<number> {
   const serialized = JSON.stringify({ data })
   const max = remoteSummary(remote.health).limits?.stateBytes ?? DEFAULT_STATE_MAX_BYTES
-  if (serialized.length > max) {
+  if (utf8ByteLength(serialized) > max) {
     throw new SyncError(413, 'state_too_large', '导航数据超过远端大小限制')
   }
   const response = await remoteFetch(options, `${remote.base}/api/state`, {
@@ -961,15 +994,15 @@ export async function performSync(
 
   const remote = await connectRemote(options, remoteUrl, password)
   const remoteState = await readRemoteState(options, remote)
-  let localState: RemoteState | null = null
-  try {
-    localState = await readLocalState(config)
-  } catch (error) {
-    if (action === 'test') {
+  let localState: RemoteState | null
+  if (action === 'test') {
+    try {
+      localState = await readLocalState(config)
+    } catch {
       localState = null
-    } else {
-      throw error
     }
+  } else {
+    localState = await readLocalState(config)
   }
 
   const remoteInfo = remoteSummary(remote.health)
@@ -1066,7 +1099,7 @@ export async function performSync(
     }
   }
 
-  const target = cloneData(remoteState!.data)
+  const target = sanitizeSyncData(cloneData(remoteState!.data))
   stripSyncConfig(target)
   const assets = await syncAssetsForDownload(
     config,
@@ -1078,7 +1111,7 @@ export async function performSync(
     target,
   )
   const serialized = JSON.stringify(target)
-  if (serialized.length > localStateLimit(config)) {
+  if (utf8ByteLength(serialized) > localStateLimit(config)) {
     throw new SyncError(413, 'state_too_large', '远端导航数据超过本机大小限制')
   }
   if (!config.state) {

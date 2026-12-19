@@ -71,8 +71,7 @@ export function FloatingDock() {
     if (session) void checkUpdate()
   }, [checkUpdate, session])
 
-  const user = session
-  if (!user) return null
+  if (!session) return null
 
   const sortedGroups = [...groups].sort((a, b) => a.sort - b.sort)
 
@@ -85,7 +84,7 @@ export function FloatingDock() {
         !editMode && 'hidden sm:block',
       )}
     >
-      <div className="nav-item-surface flex items-center gap-0.5 rounded-2xl border-foreground/10 p-1.5 shadow-2xl backdrop-blur-2xl">
+      <div className="nav-item-surface flex items-center gap-0.5 rounded-2xl p-1.5 shadow-2xl">
         <DropdownMenu>
           <Tooltip>
             <TooltipTrigger asChild>

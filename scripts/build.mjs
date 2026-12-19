@@ -10,13 +10,16 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { assertSafeNode } from './node-version-guard.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const tempDir = path.join(root, '.build-tmp')
 fs.mkdirSync(tempDir, { recursive: true })
 
 console.log(`[build] Node ${process.version} (${process.platform} ${process.arch})`)
-if (Number(process.versions.node.split('.')[0]) < 24) {
+assertSafeNode('build')
+const buildNodeMajor = Number(process.versions.node.split('.')[0])
+if (buildNodeMajor < 24) {
   console.warn(
     '[build] WARNING: EdgeOne build environment should be Node 24.18.0. ' +
       'Set Project Settings -> Node.js Version to 24.18.0 (or use .nvmrc) and redeploy.',

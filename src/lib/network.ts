@@ -42,8 +42,10 @@ export function resolveItemUrl(
 export function buildSearchUrl(template: string, query: string) {
   const trimmed = query.trim()
   if (!trimmed) return ''
+  const base = normalizeUrl(template)
+  if (!/^https?:\/\//i.test(base)) return ''
   const encoded = encodeURIComponent(trimmed)
-  return template.includes('%s') ? template.replaceAll('%s', encoded) : `${template}${encoded}`
+  return base.includes('%s') ? base.replaceAll('%s', encoded) : `${base}${encoded}`
 }
 
 export function openInNewTab(url: string) {

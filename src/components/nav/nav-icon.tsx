@@ -29,17 +29,19 @@ export function NavIcon({
   radius,
   silhouette,
 }: NavIconProps) {
-  const gallery = useAppStore((state) => state.gallery)
+  const sourceIcon = rewriteLegacyGoogleFavicon(icon)
+  const galleryId = sourceIcon.startsWith('gallery:') ? sourceIcon.slice('gallery:'.length) : ''
+  // Subscribe only to the one gallery URL this icon needs, not the whole array.
+  const galleryDataUrl = useAppStore((state) =>
+    galleryId ? state.gallery.find((asset) => asset.id === galleryId)?.dataUrl ?? '' : '',
+  )
   const [imageFailed, setImageFailed] = useState(false)
 
   useEffect(() => {
     setImageFailed(false)
   }, [icon])
 
-  const sourceIcon = rewriteLegacyGoogleFavicon(icon)
-  const resolvedIcon = sourceIcon.startsWith('gallery:')
-    ? gallery.find((asset) => asset.id === sourceIcon.slice('gallery:'.length))?.dataUrl ?? ''
-    : sourceIcon
+  const resolvedIcon = galleryId ? galleryDataUrl : sourceIcon
 
   const boxStyle = {
     width: size,

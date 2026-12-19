@@ -32,6 +32,7 @@
     --nav-border-alpha: 0.55;
     --nav-tile-rgb: 15 23 42;
     --nav-ink: #141726;
+    --card-blur: 14px;
   }
 
   .dark {
@@ -87,9 +88,7 @@
 
   body {
     @apply bg-background text-foreground antialiased;
-    font-feature-settings: 'cv11', 'ss01';
-    min-height: 100vh;
-    min-height: 100dvh;
+    font-feature-settings: 'cv11', 'ss01';    min-height: 100dvh;
     overscroll-behavior-y: none;
   }
 
@@ -163,7 +162,7 @@
 
   :root:not(.dark) .glass-panel {
     background: rgba(255, 255, 255, 0.78);
-    border-color: rgba(15, 23, 42, 0.08);
+    box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.08);
   }
 
   /*
@@ -215,26 +214,40 @@
    * bright white line along the top edge of every card.
    */
   .nav-item-surface {
+    position: relative;
     background: rgba(255, 255, 255, 0.14);
-    border: 1px solid rgba(255, 255, 255, 0.2);
+  }
+
+  .nav-item-surface::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    border-radius: inherit;
+    pointer-events: none;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
+
   }
 
   @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
-    .nav-item-surface {
-      -webkit-backdrop-filter: blur(18px) saturate(125%) brightness(1.28);
-      backdrop-filter: blur(18px) saturate(125%) brightness(1.28);
+    html.nav-glass .nav-item-surface {
+      -webkit-backdrop-filter: blur(14px) saturate(125%) brightness(1.28);
+      backdrop-filter: blur(14px) saturate(125%) brightness(1.28);
     }
   }
 
   :root:not(.dark) .nav-item-surface {
     background: rgba(255, 255, 255, 0.58);
-    border-color: rgba(15, 23, 42, 0.08);
+  }
+
+  :root:not(.dark) .nav-item-surface::before {
+    box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.08);
   }
 
   @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
-    :root:not(.dark) .nav-item-surface {
-      -webkit-backdrop-filter: blur(18px) saturate(125%) brightness(1.08);
-      backdrop-filter: blur(18px) saturate(125%) brightness(1.08);
+    :root:not(.dark) html.nav-glass .nav-item-surface {
+      -webkit-backdrop-filter: blur(14px) saturate(125%) brightness(1.08);
+      backdrop-filter: blur(14px) saturate(125%) brightness(1.08);
     }
   }
 
@@ -321,8 +334,8 @@
   .nav-add-tile-fill {
     border: 1px dashed rgba(255, 255, 255, 0.24);
     background: rgba(255, 255, 255, 0.08);
-    -webkit-backdrop-filter: blur(18px) saturate(125%) brightness(1.2);
-    backdrop-filter: blur(18px) saturate(125%) brightness(1.2);
+
+
   }
 
   .nav-add-tile-fill:hover {
@@ -373,8 +386,18 @@
     isolation: isolate;
     overflow: hidden;
     background: rgba(255, 255, 255, 0.1);
-    border: 1px solid rgba(255, 255, 255, 0.24);
+    border: 0;
     box-shadow: 0 10px 24px -16px rgba(0, 0, 0, 0.75);
+  }
+
+  .nav-icon-tile::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    border-radius: inherit;
+    pointer-events: none;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.24);
   }
 
   .nav-icon-tile > * {
@@ -383,7 +406,7 @@
   }
 
   @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
-    .nav-icon-tile::before {
+    html.nav-glass .nav-icon-tile::before {
       content: '';
       position: absolute;
       inset: 0;
@@ -397,8 +420,12 @@
 
   :root:not(.dark) .nav-icon-tile {
     background: rgba(255, 255, 255, 0.72);
-    border-color: rgba(15, 23, 42, 0.14);
     box-shadow: 0 10px 24px -18px rgba(15, 23, 42, 0.35);
+  }
+
+  :root:not(.dark) .nav-icon-tile::after {
+    box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.14);
+
   }
 
   /*
@@ -419,7 +446,7 @@
    */
   .nav-card-glass.is-card-glass-on-hover {
     background: transparent;
-    border-color: transparent;
+    border: 0;
     box-shadow: none;
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
@@ -432,9 +459,37 @@
   }
 
   @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+    /*
+     * The 1px rim is an inset box-shadow on a pseudo-element (::before on card
+     * panes so it never collides with the glow ::after; ::after on icon tiles
+     * whose ::before is the blur layer) rather than a real `border`.
+     * With a border on the pane, Chromium shares the rounded box
+     * between the border and `backdrop-filter`: the rim gets rasterised
+     * against the blurred rounded clip (jagged corners, uneven bright spots),
+     * and the 1px border also shrinks the padding box while the blurred
+     * pseudo box still inherits the outer radius, so they miss at the corners.
+     * Removing the border lets the fill/blur box and rim box match exactly.
+     */
+    .nav-glass-tile.is-glass,
+    .nav-card-glass.is-card-glass,
+    .nav-card-glass.is-card-glass-on-hover:hover {
+      border: 0;
+    }
+
+    .nav-glass-tile.is-glass::after,
+    .nav-card-glass.is-card-glass::before,
+    .nav-card-glass.is-card-glass-on-hover:hover::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      z-index: 2;
+      border-radius: inherit;
+      pointer-events: none;
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.3);
+    }
+
     .nav-glass-tile.is-glass {
       background: rgba(255, 255, 255, 0.15);
-      border-color: rgba(255, 255, 255, 0.3);
       box-shadow: 0 8px 32px 0 rgba(31, 38, 135, 0.37);
     }
 
@@ -448,18 +503,20 @@
       -webkit-backdrop-filter: blur(var(--card-blur, 14px)) brightness(1.22);
       backdrop-filter: blur(var(--card-blur, 14px)) brightness(1.22);
       background: rgba(255, 255, 255, 0.15);
-      border-color: rgba(255, 255, 255, 0.3);
       box-shadow: 0 8px 32px 0 rgba(31, 38, 135, 0.37);
     }
 
     .nav-card-glass.is-card-glass:hover {
       background: rgba(255, 255, 255, 0.2);
-      border-color: rgba(255, 255, 255, 0.4);
+    }
+
+    .nav-card-glass.is-card-glass:hover::before,
+    .nav-card-glass.is-card-glass-on-hover:hover::before {
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.4);
     }
 
     :root:not(.dark) .nav-glass-tile.is-glass {
       background: rgba(255, 255, 255, 0.28);
-      border-color: rgba(255, 255, 255, 0.6);
       box-shadow: 0 8px 32px 0 rgba(31, 38, 135, 0.22);
     }
 
@@ -468,18 +525,27 @@
       backdrop-filter: blur(var(--card-blur, 14px));
     }
 
+    :root:not(.dark) .nav-glass-tile.is-glass::after,
+    :root:not(.dark) .nav-card-glass.is-card-glass::before,
+    :root:not(.dark) .nav-card-glass.is-card-glass-on-hover:hover::before {
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.6);
+    }
+
     :root:not(.dark) .nav-card-glass.is-card-glass,
     :root:not(.dark) .nav-card-glass.is-card-glass-on-hover:hover {
       -webkit-backdrop-filter: blur(var(--card-blur, 14px));
       backdrop-filter: blur(var(--card-blur, 14px));
       background: rgba(255, 255, 255, 0.28);
-      border-color: rgba(255, 255, 255, 0.6);
       box-shadow: 0 8px 32px 0 rgba(31, 38, 135, 0.22);
     }
 
     :root:not(.dark) .nav-card-glass.is-card-glass:hover {
       background: rgba(255, 255, 255, 0.36);
-      border-color: rgba(255, 255, 255, 0.7);
+    }
+
+    :root:not(.dark) .nav-card-glass.is-card-glass:hover::before,
+    :root:not(.dark) .nav-card-glass.is-card-glass-on-hover:hover::before {
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.7);
     }
   }
 
@@ -609,6 +675,10 @@
   html.wallpaper-bing .nav-ink-on-wallpaper-soft,
   html.wallpaper-bing .nav-ink-card-pane-soft {
     color: color-mix(in srgb, var(--nav-ink, hsl(var(--foreground))) 88%, transparent);
+  }
+
+  .nav-card-glow {
+    isolation: isolate;
   }
 
   .nav-card-glow::after {

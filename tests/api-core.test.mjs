@@ -145,6 +145,7 @@ function updateConfig(latestVersion = '0.2.0') {
       source: 'docker-hub',
       publishedAt: 1_700_000_000_000,
       checkedAt: 1_700_000_001_000,
+      changelog: '### 新增\n\n- 支持在检查更新时显示更新日志',
     }),
   })
 }
@@ -158,6 +159,7 @@ await test('update endpoint reports a newer release', async () => {
   assert.equal(body.updateAvailable, true)
   assert.equal(body.image, 'hareswit2265/hares-panel')
   assert.equal(body.source, 'docker-hub')
+  assert.match(body.changelog, /更新日志/)
 })
 
 await test('update endpoint treats prereleases as older than the release', async () => {
@@ -178,6 +180,101 @@ await test('update endpoint reports lookup failures', async () => {
   const body = await response.json()
   assert.equal(response.status, 502)
   assert.equal(body.error, 'update_check_failed')
+})
+
+await test('update endpoint requires authentication for forced checks', async () => {
+  let calls = 0
+  const config = makeConfig({
+    updateChecker: async () => {
+      calls += 1
+      return {
+        latestVersion: '0.2.0',
+        latestTag: '0.2.0',
+        image: 'hareswit2265/hares-panel',
+        source: 'docker-hub',
+        publishedAt: 1_700_000_000_000,
+        checkedAt: 1_700_000_001_000,
+        changelog: null,
+      }
+    },
+  })
+  const denied = await call(config, '/api/update?current=0.1.1&force=1')
+  assert.equal(denied.status, 401)
+  assert.equal(calls, 0)
+
+  const { body: auth } = await login(config, 'test-password', '10.0.0.77')
+  const allowed = await call(config, '/api/update?current=0.1.1&force=1', {
+    headers: { authorization: `Bearer ${auth.token}` },
+  })
+  assert.equal(allowed.status, 200)
+  assert.equal(calls, 1)
+})
+
+await test('API responses include baseline security headers', async () => {
+  const response = await call(makeConfig(), '/api/health')
+  assert.equal(response.headers.get('x-content-type-options'), 'nosniff')
+  assert.equal(response.headers.get('x-frame-options'), 'DENY')
+  assert.match(response.headers.get('content-security-policy') ?? '', /frame-ancestors 'none'/)
+})
+
+await test('self-hosted runtime ignores spoofed forwarding headers for login rate limiting', async () => {
+  const config = makeConfig({ runtime: 'docker', clientIp: '192.0.2.10' })
+  for (let index = 0; index < 8; index += 1) {
+    await call(config, '/api/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'cf-connecting-ip': `203.0.113.${index}` },
+      body: JSON.stringify({ password: 'wrong' }),
+    })
+  }
+  const blocked = await call(config, '/api/login', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.99' },
+    body: JSON.stringify({ password: 'wrong' }),
+  })
+  assert.equal(blocked.status, 429)
+})
+
+await test('TRUST_PROXY uses forwarded IPs so proxied clients are limited independently', async () => {
+  const config = makeConfig({
+    runtime: 'docker',
+    clientIp: '127.0.0.1',
+    trustProxy: true,
+  })
+  const attempt = (forwardedFor) =>
+    call(config, '/api/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-forwarded-for': forwardedFor },
+      body: JSON.stringify({ password: 'wrong' }),
+    })
+  for (let index = 0; index < 9; index += 1) await attempt('198.51.100.20, 127.0.0.1')
+  const blocked = await attempt('198.51.100.20')
+  assert.equal(blocked.status, 429)
+  const otherClient = await attempt('198.51.100.21')
+  assert.equal(otherClient.status, 401)
+})
+
+await test('state writes drop malformed array entries', async () => {
+  const config = makeConfig()
+  const { body: auth } = await login(config, 'test-password', '10.0.0.78')
+  const put = await call(config, '/api/state', {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${auth.token}` },
+    body: JSON.stringify({
+      data: {
+        config: { siteName: 'S' },
+        groups: [null, { id: 'g1', name: 'G' }, 'bad'],
+        items: [1, { id: 'i1', groupId: 'g1', title: 'I' }],
+        searchEngines: ['bad', { id: 's1', name: 'S', url: 'https://example.com/?q=%s' }],
+        gallery: [null, { id: 'a1', dataUrl: '/api/assets/a.png' }],
+      },
+    }),
+  })
+  assert.equal(put.status, 200)
+  const stored = await config.state.getState()
+  assert.equal(stored.data.groups.length, 1)
+  assert.equal(stored.data.items.length, 1)
+  assert.equal(stored.data.searchEngines.length, 1)
+  assert.equal(stored.data.gallery.length, 1)
 })
 
 await test('login rejects a wrong password', async () => {
@@ -410,7 +507,8 @@ await test('tampered tokens are rejected', async () => {
   const config = makeConfig()
   const { body: auth } = await login(config, 'test-password', '10.0.0.7')
   const [payload, signature] = auth.token.split('.')
-  const tampered = `${payload}.${signature.slice(0, -2)}xx`
+  const lastChar = signature.slice(-1)
+  const tampered = `${payload}.${signature.slice(0, -1)}${lastChar === 'a' ? 'b' : 'a'}`
   const response = await call(config, '/api/state', {
     method: 'PUT',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${tampered}` },
@@ -612,8 +710,9 @@ await test('bing wallpaper proxy forwards an allowed custom endpoint', async () 
   assert.equal(body.url, 'https://cn.bing.com/th?id=OHR.Random.jpg')
 })
 
-await test('bing wallpaper proxy accepts an arbitrary self-hosted endpoint', async () => {
+await test('bing wallpaper proxy accepts a self-hosted endpoint configured by the admin', async () => {
   const seen = []
+  const endpoint = 'http://192.168.1.50:8080/api/today'
   const config = makeConfig({
     syncFetch: async (input, init) => {
       seen.push({ url: String(input), init })
@@ -623,8 +722,8 @@ await test('bing wallpaper proxy accepts an arbitrary self-hosted endpoint', asy
       )
     },
   })
+  await config.state.putState({ config: { bingWallpaperUrl: endpoint } })
 
-  const endpoint = 'http://192.168.1.50:8080/api/today'
   const response = await call(
     config,
     `/api/wallpaper/bing?url=${encodeURIComponent(endpoint)}`,
@@ -633,6 +732,62 @@ await test('bing wallpaper proxy accepts an arbitrary self-hosted endpoint', asy
   assert.equal(response.status, 200)
   assert.equal(seen[0].url, endpoint)
   assert.equal(body.url, 'https://selfhosted.example/ohr.jpg')
+})
+
+await test('bing wallpaper proxy rejects an unconfigured arbitrary endpoint', async () => {
+  let called = false
+  const config = makeConfig({
+    syncFetch: async () => {
+      called = true
+      return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } })
+    },
+  })
+  const endpoint = 'http://192.168.1.50:8080/api/today'
+  const response = await call(
+    config,
+    `/api/wallpaper/bing?url=${encodeURIComponent(endpoint)}`,
+  )
+  assert.equal(response.status, 403)
+  assert.equal((await response.json()).error, 'endpoint_not_allowed')
+  assert.equal(called, false)
+})
+
+await test('bing wallpaper proxy rejects link-local metadata addresses even when configured', async () => {
+  let called = false
+  const config = makeConfig({
+    syncFetch: async () => {
+      called = true
+      return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } })
+    },
+  })
+  await config.state.putState({ config: { bingWallpaperUrl: 'http://169.254.169.254/latest/meta-data/' } })
+  const response = await call(
+    config,
+    `/api/wallpaper/bing?url=${encodeURIComponent('http://169.254.169.254/latest/meta-data/')}`,
+  )
+  assert.equal(response.status, 403)
+  assert.equal((await response.json()).error, 'endpoint_not_allowed')
+  assert.equal(called, false)
+})
+
+await test('bing wallpaper proxy rejects redirects to non-allowlisted endpoints', async () => {
+  const seen = []
+  const config = makeConfig({
+    syncFetch: async (input) => {
+      seen.push(String(input))
+      return new Response(null, {
+        status: 302,
+        headers: { location: 'http://169.254.169.254/latest/meta-data/' },
+      })
+    },
+  })
+  const response = await call(
+    config,
+    `/api/wallpaper/bing?url=${encodeURIComponent('https://api.bimg.cc/today')}`,
+  )
+  assert.equal(response.status, 403)
+  assert.equal((await response.json()).error, 'endpoint_not_allowed')
+  assert.equal(seen.length, 1)
 })
 
 await test('bing wallpaper proxy reports upstream failures', async () => {

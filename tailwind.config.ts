@@ -111,7 +111,7 @@ export default {
       },
       boxShadow: {
         nav: '0 18px 50px -18px rgba(0, 0, 0, 0.55)',
-        glow: '0 0 0 1px rgba(255,255,255,.1), 0 12px 40px -12px rgba(129, 140, 248, .45)',
+        glow: '0 12px 40px -12px rgba(129, 140, 248, .45)',
       },
       opacity: {
         2: '0.02',

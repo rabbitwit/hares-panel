@@ -67,7 +67,7 @@ test('cmd/main follows official fnOS env and start contract', () => {
 
 test('launcher execs the bundled Node server', () => {
   const launcher = read('app/bin/hares-panel')
-  assert.match(launcher, /HARES_RUNTIME="\$\{HARES_RUNTIME:-fnos\}"/)
+  assert.equal(launcher.includes('HARES_RUNTIME="${HARES_RUNTIME:-fnos}"'), true)
   assert.match(launcher, /TRIM_APPDEST/)
   assert.match(launcher, /runtime\/node/)
   assert.match(launcher, /server\/index\.mjs/)
@@ -86,6 +86,16 @@ test('prepare-fnos script exists and downloads linux-x64 Node', () => {
   assert.match(script, /linux-x64/)
   assert.match(script, /runtime/)
   assert.equal(script.includes('docker-compose'), false)
+})
+
+test('GitHub Actions workflow builds and publishes the fnOS package on v* tags', () => {
+  const workflow = fs.readFileSync(path.join(root, '.github/workflows/fnos-release.yml'), 'utf8')
+  assert.match(workflow, /tags:\s*\n\s*-\s*'v\*'/)
+  assert.match(workflow, /prepare-fnos\.mjs/)
+  assert.match(workflow, /fnpack build/)
+  assert.match(workflow, /gh release (create|upload)/)
+  assert.match(workflow, /FNPACK_KEY/)
+  assert.match(workflow, /FNPACK_CERT/)
 })
 
 if (failed) {

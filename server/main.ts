@@ -80,10 +80,11 @@ async function readRequestBody(request: IncomingMessage): Promise<Uint8Array<Arr
 }
 
 async function toWebRequest(request: IncomingMessage, port: number): Promise<Request> {
-  const forwardedProto = request.headers['x-forwarded-proto']
+  const trustProxy = process.env.TRUST_PROXY === '1' || process.env.TRUST_PROXY === 'true'
+  const forwardedProto = trustProxy ? request.headers['x-forwarded-proto'] : undefined
   const protocol =
     (typeof forwardedProto === 'string' ? forwardedProto.split(',')[0]?.trim() : '') || 'http'
-  const forwardedHost = request.headers['x-forwarded-host']
+  const forwardedHost = trustProxy ? request.headers['x-forwarded-host'] : undefined
   const host =
     (typeof forwardedHost === 'string' ? forwardedHost.split(',')[0]?.trim() : '') ||
     request.headers.host ||
@@ -115,6 +116,12 @@ async function sendWebResponse(
 function securityHeaders(response: ServerResponse): void {
   response.setHeader('x-content-type-options', 'nosniff')
   response.setHeader('referrer-policy', 'strict-origin-when-cross-origin')
+  response.setHeader('x-frame-options', 'DENY')
+  response.setHeader(
+    'content-security-policy',
+    "frame-ancestors 'none'; object-src 'none'; base-uri 'self'",
+  )
+  response.setHeader('permissions-policy', 'camera=(), microphone=(), geolocation=()')
 }
 
 async function readStaticFile(
@@ -193,7 +200,13 @@ function createHandler(options: ServerOptions) {
       }
       try {
         const webRequest = await toWebRequest(request, port)
-        const webResponse = await handleApi(webRequest, options.runtime.config)
+        const rawIp = request.socket.remoteAddress || ''
+        const clientIp = rawIp.startsWith('::ffff:') ? rawIp.slice(7) : rawIp
+        const webResponse = await handleApi(webRequest, {
+          ...options.runtime.config,
+          clientIp,
+          trustProxy: process.env.TRUST_PROXY === '1' || process.env.TRUST_PROXY === 'true',
+        })
         await sendWebResponse(response, webResponse)
       } catch (error) {
         if (error instanceof Error && error.message === 'PAYLOAD_TOO_LARGE') {

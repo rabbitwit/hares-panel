@@ -1,0 +1,112 @@
+name: Build fnOS Package
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '要构建并发布的标签'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fnos-release-${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  build-fnos:
+    name: Build and publish fnOS .fpk
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}
+      FNPACK_VERSION: 1.3.4
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref }}
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Validate release tag
+        shell: bash
+        run: |
+          TAG="$RELEASE_TAG"
+          if [[ "$TAG" != v* ]]; then
+            echo "::error::Release tag must start with v (got: $TAG)"
+            exit 1
+          fi
+          VERSION="${TAG#v}"
+          PKG_VERSION="$(node -p "require('./package.json').version")"
+          if [ "$VERSION" != "$PKG_VERSION" ]; then
+            echo "::error::Tag $TAG does not match package.json version $PKG_VERSION"
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          echo "Building Hares-Panel $TAG"
+
+      - name: Install fnpack
+        shell: bash
+        run: |
+          curl -fsSL "https://static2.fnnas.com/fnpack/fnpack-${FNPACK_VERSION}-linux-amd64" -o "$RUNNER_TEMP/fnpack"
+          chmod +x "$RUNNER_TEMP/fnpack"
+          "$RUNNER_TEMP/fnpack" --help >/dev/null
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+
+      - name: Build fnOS package
+        shell: bash
+        env:
+          FNPACK_KEY: ${{ secrets.FNPACK_KEY }}
+          FNPACK_CERT: ${{ secrets.FNPACK_CERT }}
+        run: |
+          cd fnos
+          node ../scripts/prepare-fnos.mjs
+
+          if [ -n "$FNPACK_KEY" ] || [ -n "$FNPACK_CERT" ]; then
+            if [ -z "$FNPACK_KEY" ] || [ -z "$FNPACK_CERT" ]; then
+              echo "::error::Both FNPACK_KEY and FNPACK_CERT secrets must be set to sign the package"
+              exit 1
+            fi
+            printf '%s\n' "$FNPACK_KEY" | tr -d '\r' > "$RUNNER_TEMP/developer.key"
+            printf '%s\n' "$FNPACK_CERT" | tr -d '\r' > "$RUNNER_TEMP/developer.crt"
+            chmod 600 "$RUNNER_TEMP/developer.key"
+            fnpack build --key "$RUNNER_TEMP/developer.key" --cert "$RUNNER_TEMP/developer.crt"
+          else
+            echo "::warning::FNPACK_KEY / FNPACK_CERT secrets are not configured; building an unsigned .fpk with --nosign."
+            fnpack build --nosign
+          fi
+
+          test -f hares-panel.fpk
+          mkdir -p ../release
+          cp hares-panel.fpk "../release/hares-panel-${TAG}.fpk"
+          ls -lh "../release/hares-panel-${TAG}.fpk"
+
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ASSET="release/hares-panel-${TAG}.fpk"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ASSET" --clobber
+          else
+            gh release create "$TAG" "$ASSET" \
+              --title "Hares-Panel ${TAG}" \
+              --generate-notes \
+              --verify-tag
+          fi

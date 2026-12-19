@@ -1,14 +1,12 @@
-import { useEffect } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import {
   AlertCircle,
   ArrowUpRight,
   CheckCircle2,
   Cloud,
-  Code2,
   Database,
   Download,
   ExternalLink,
-  Github,
   Heart,
   Laptop,
   Loader2,
@@ -25,14 +23,23 @@ import { useCloudStore } from '@/store/cloud-store'
 import { useUpdateStore } from '@/store/update-store'
 import { cloudAssetLabel, cloudStorageLabel } from '@/lib/cloud'
 import { describeClientRuntime, describeDeployment } from '@/lib/runtime'
-import { cn } from '@/lib/utils'
+import { cn, normalizeUrl } from '@/lib/utils'
 import { APP_VERSION_LABEL } from '@/lib/version'
 import {
+  UPDATE_CHANGELOG_URL,
   UPDATE_DOCKER_HUB_URL,
   UPDATE_GUIDE_URL,
   UPDATE_REPOSITORY_URL,
   updateSourceLabel,
 } from '@/lib/update'
+
+function GithubIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={className}>
+      <path d="M12 .5C5.73.5.5 5.73.5 12a11.5 11.5 0 0 0 7.86 10.92c.58.1.79-.25.79-.56v-2.17c-3.2.7-3.88-1.36-3.88-1.36-.53-1.34-1.29-1.7-1.29-1.7-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.23-1.28-5.23-5.7 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11 11 0 0 1 5.8 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.12 3.05.74.81 1.18 1.84 1.18 3.1 0 4.43-2.69 5.4-5.25 5.69.41.35.78 1.05.78 2.12v3.14c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.73 18.27.5 12 .5Z" />
+    </svg>
+  )
+}
 
 const stack = [
   'React 18',
@@ -70,6 +77,124 @@ function formatCheckedAt(value: number) {
     minute: '2-digit',
     hour12: false,
   }).format(new Date(value))
+}
+
+/** Renders the small inline subset used by CHANGELOG.md without innerHTML. */
+function renderInlineMarkdown(text: string, keyPrefix: string): ReactNode[] {
+  const nodes: ReactNode[] = []
+  const pattern = /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+]\([^)]+\))/g
+  let lastIndex = 0
+  let match: RegExpExecArray | null
+  let index = 0
+  while ((match = pattern.exec(text)) !== null) {
+    if (match.index > lastIndex) nodes.push(text.slice(lastIndex, match.index))
+    const token = match[0]
+    const key = `${keyPrefix}-${index}`
+    index += 1
+    if (token.startsWith('**') && token.endsWith('**')) {
+      nodes.push(
+        <strong key={key} className="font-semibold text-foreground">
+          {renderInlineMarkdown(token.slice(2, -2), key)}
+        </strong>,
+      )
+    } else if (token.startsWith('`') && token.endsWith('`')) {
+      nodes.push(
+        <code
+          key={key}
+          className="rounded bg-muted px-1 py-0.5 font-mono text-[10px] text-foreground"
+        >
+          {token.slice(1, -1)}
+        </code>,
+      )
+    } else {
+      const link = /^\[([^\]]+)]\(([^)]+)\)$/.exec(token)
+      if (!link) {
+        nodes.push(token)
+      } else {
+        const href = normalizeUrl(link[2])
+        if (/^https?:\/\//i.test(href)) {
+          nodes.push(
+            <a
+              key={key}
+              href={href}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-sky-600 underline underline-offset-2 hover:text-sky-500 dark:text-sky-300"
+            >
+              {renderInlineMarkdown(link[1], `${key}-link`)}
+            </a>,
+          )
+        } else {
+          nodes.push(renderInlineMarkdown(link[1], `${key}-text`))
+        }
+      }
+    }
+    lastIndex = pattern.lastIndex
+  }
+  if (lastIndex < text.length) nodes.push(text.slice(lastIndex))
+  return nodes
+}
+
+function ChangelogBody({ markdown }: { markdown: string }) {
+  const blocks: ReactNode[] = []
+  let listItems: ReactNode[] = []
+  let blockIndex = 0
+  const flushList = () => {
+    if (listItems.length === 0) return
+    blocks.push(
+      <ul
+        key={`list-${blockIndex}`}
+        className="space-y-1 pl-4 text-[11px] leading-relaxed text-muted-foreground"
+      >
+        {...listItems}
+      </ul>,
+    )
+    blockIndex += 1
+    listItems = []
+  }
+
+  markdown
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .forEach((rawLine, lineIndex) => {
+      const line = rawLine.trimEnd()
+      if (!line.trim()) {
+        flushList()
+        return
+      }
+      const heading = /^#{3,6}\s+(.*)$/.exec(line.trim())
+      if (heading) {
+        flushList()
+        blocks.push(
+          <div key={`heading-${lineIndex}`} className="pt-1 text-[11px] font-semibold text-foreground">
+            {renderInlineMarkdown(heading[1], `h-${lineIndex}`)}
+          </div>,
+        )
+        return
+      }
+      const bullet = /^(\s*)[-*]\s+(.*)$/.exec(line)
+      if (bullet) {
+        const depth = Math.min(Math.floor(bullet[1].length / 2), 2)
+        listItems.push(
+          <li
+            key={`li-${lineIndex}`}
+            className={cn('list-disc marker:text-muted-foreground/60', depth > 0 && 'ml-4')}
+          >
+            {renderInlineMarkdown(bullet[2], `li-${lineIndex}`)}
+          </li>,
+        )
+        return
+      }
+      flushList()
+      blocks.push(
+        <p key={`p-${lineIndex}`} className="text-[11px] leading-relaxed text-muted-foreground">
+          {renderInlineMarkdown(line.trim(), `p-${lineIndex}`)}
+        </p>,
+      )
+    })
+  flushList()
+
+  return <div className="space-y-1.5">{...blocks}</div>
 }
 
 export function AboutSettingsPanel() {
@@ -151,7 +276,7 @@ export function AboutSettingsPanel() {
                 {APP_VERSION_LABEL}
               </Badge>
               {updateAvailable && (
-                <a href={UPDATE_GUIDE_URL} target="_blank" rel="noreferrer">
+                <a href={UPDATE_GUIDE_URL} target="_blank" rel="noopener noreferrer">
                   <Badge className="gap-1 border-sky-500/20 bg-sky-500/15 text-[9px] text-sky-600 hover:bg-sky-500/20 dark:text-sky-300">
                     <Download className="h-2.5 w-2.5" />
                     有新版本 v{updateInfo?.latestVersion}
@@ -237,13 +362,13 @@ export function AboutSettingsPanel() {
             {updateAvailable && (
               <div className="mt-3 flex flex-wrap gap-2">
                 <Button asChild size="sm">
-                  <a href={UPDATE_GUIDE_URL} target="_blank" rel="noreferrer">
+                  <a href={UPDATE_GUIDE_URL} target="_blank" rel="noopener noreferrer">
                     查看升级方法
                     <ArrowUpRight className="ml-1.5 h-3.5 w-3.5" />
                   </a>
                 </Button>
                 <Button asChild size="sm" variant="outline">
-                  <a href={UPDATE_REPOSITORY_URL} target="_blank" rel="noreferrer">
+                  <a href={UPDATE_REPOSITORY_URL} target="_blank" rel="noopener noreferrer">
                     GitHub 仓库
                   </a>
                 </Button>
@@ -251,6 +376,34 @@ export function AboutSettingsPanel() {
             )}
           </div>
         </div>
+
+        {updateAvailable && (
+          <div className="mt-3 rounded-xl border border-border/70 bg-background/40 p-3.5">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold">
+                v{updateInfo?.latestVersion} 更新日志
+              </span>
+              <a
+                href={UPDATE_CHANGELOG_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex shrink-0 items-center gap-1 text-[10px] text-muted-foreground hover:text-foreground hover:underline"
+              >
+                在 GitHub 查看
+                <ExternalLink className="h-3 w-3" />
+              </a>
+            </div>
+            {updateInfo?.changelog ? (
+              <div className="max-h-72 overflow-y-auto pr-1">
+                <ChangelogBody markdown={updateInfo.changelog} />
+              </div>
+            ) : (
+              <p className="text-[11px] leading-relaxed text-muted-foreground">
+                暂未获取到该版本的更新日志，可前往 GitHub 查看完整 CHANGELOG。
+              </p>
+            )}
+          </div>
+        )}
       </SettingsSection>
 
       <div className="grid gap-3 sm:grid-cols-3">
@@ -327,14 +480,14 @@ export function AboutSettingsPanel() {
       <SettingsSection title="链接与致谢">
         <div className="flex flex-wrap gap-2">
           <Button asChild variant="outline" size="sm">
-            <a href="https://github.com/rabbitwit/hares-panel" target="_blank" rel="noreferrer">
-              <Github className="mr-1.5 h-3.5 w-3.5" />
+            <a href="https://github.com/rabbitwit/hares-panel" target="_blank" rel="noopener noreferrer">
+              <GithubIcon className="mr-1.5 h-3.5 w-3.5" />
               Hares-Panel 项目
               <ExternalLink className="ml-1 h-3 w-3 opacity-50" />
             </a>
           </Button>
           <Button asChild variant="outline" size="sm">
-            <a href="https://icon-sets.iconify.design/" target="_blank" rel="noreferrer">
+            <a href="https://icon-sets.iconify.design/" target="_blank" rel="noopener noreferrer">
               <Sparkles className="mr-1.5 h-3.5 w-3.5" />
               Iconify 图标
               <ExternalLink className="ml-1 h-3 w-3 opacity-50" />

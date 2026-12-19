@@ -36,7 +36,7 @@ import { NavIcon } from '@/components/nav/nav-icon'
 import { IconPicker } from '@/components/nav/icon-picker'
 import { PanelHeader, SettingsSection, SwitchRow } from './settings-ui'
 import { useAppStore } from '@/store/app-store'
-import { cn } from '@/lib/utils'
+import { cn, normalizeUrl } from '@/lib/utils'
 import type { SearchEngine } from '@/types'
 
 function SearchEngineDialog({
@@ -83,9 +83,14 @@ function SearchEngineDialog({
       toast.error('搜索地址需要包含 %s，用于替换搜索关键词')
       return
     }
+    const normalized = normalizeUrl(url)
+    if (!/^https?:\/\//i.test(normalized)) {
+      toast.error('搜索地址必须以 http:// 或 https:// 开头')
+      return
+    }
     const payload = {
       name: name.trim(),
-      url: url.trim(),
+      url: normalized,
       icon,
       iconColor,
     }

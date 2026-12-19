@@ -137,13 +137,19 @@ export function ItemDialog() {
       toast.error('请至少填写一个访问地址')
       return
     }
+    const normalizedUrl = normalizeUrl(url)
+    const normalizedLanUrl = normalizeUrl(lanUrl)
+    if ((url.trim() && !normalizedUrl) || (lanUrl.trim() && !normalizedLanUrl)) {
+      toast.error('访问地址格式不正确，仅支持 http / https 等链接')
+      return
+    }
 
     const payload = {
       groupId,
       title: trimmedTitle,
       description: description.trim(),
-      url: normalizeUrl(url),
-      lanUrl: normalizeUrl(lanUrl),
+      url: normalizedUrl,
+      lanUrl: normalizedLanUrl,
       icon,
       iconColor,
       badge: badge.trim(),

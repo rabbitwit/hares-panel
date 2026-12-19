@@ -1,4 +1,5 @@
 import { getCloudUpdate, type CloudUpdateInfo, type CloudUpdateSource } from '@/lib/cloud'
+import { useCloudStore } from '@/store/cloud-store'
 import { APP_VERSION } from '@/lib/version'
 
 // Keep the browser-side cache in line with the server. Manual checks bypass it.
@@ -12,6 +13,7 @@ export interface AppUpdateInfo extends Omit<CloudUpdateInfo, 'currentVersion' | 
 export const UPDATE_GUIDE_URL = 'https://github.com/rabbitwit/hares-panel#升级与版本检查'
 export const UPDATE_REPOSITORY_URL = 'https://github.com/rabbitwit/hares-panel'
 export const UPDATE_DOCKER_HUB_URL = 'https://hub.docker.com/r/hareswit2265/hares-panel/tags'
+export const UPDATE_CHANGELOG_URL = 'https://github.com/rabbitwit/hares-panel/blob/main/CHANGELOG.md'
 
 let cached: AppUpdateInfo | null = null
 let cachedAt = 0
@@ -37,7 +39,11 @@ export async function checkForAppUpdate(options: { force?: boolean } = {}): Prom
   if (pending) return pending
 
   pending = (async () => {
-    const response = await getCloudUpdate(APP_VERSION, options)
+    const response = await getCloudUpdate(
+      APP_VERSION,
+      options,
+      useCloudStore.getState().token ?? undefined,
+    )
     const info: AppUpdateInfo = {
       ...response,
       currentVersion: response.currentVersion ?? APP_VERSION,

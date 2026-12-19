@@ -2,6 +2,26 @@
 
 所有值得注意的改动都会记录在此文件。格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.0.0/)，并遵循[语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.1.4]
+
+### 新增
+
+- **检查更新时显示最新更新日志**：发现新版本后，「关于」页会从 `CHANGELOG.md` 中提取对应版本的日志并渲染展示，包含标题、列表、加粗、行内代码和链接；若尚未获取到日志，则提供前往 GitHub 查看完整 CHANGELOG 的入口。
+- **飞牛 fnOS 应用包改由 GitHub Actions 构建发布**：推送 `v*` 标签后由 `.github/workflows/fnos-release.yml` 自动构建并上传 `hares-panel-vX.Y.Z.fpk` 到 GitHub Releases；本地不再保留 `hares-panel.fpk`。支持通过 `FNPACK_KEY` / `FNPACK_CERT` Secrets 生成签名包，未配置时以 `fnpack build --nosign` 构建。
+- **Docker Hub 镜像改由 GitHub Actions 构建上传**：推送 `v*` 标签后由 `.github/workflows/docker-release.yml` 构建 `linux/amd64` + `linux/arm64` 镜像并推送 `hareswit2265/hares-panel:<version>`（稳定版同时更新 `:latest`）；需配置 `DOCKERHUB_USERNAME` / `DOCKERHUB_TOKEN` Secrets，可用仓库变量 `DOCKERHUB_IMAGE` 覆盖默认镜像名。
+
+### 安全
+
+- **Node.js `JSON.parse` 漏洞核查（CVE-2026-143945）**：Node.js 团队公告 26.15.1 修复了 V8 14.6 解析器在畸形深层嵌套 JSON 时的内存破坏漏洞（可远程崩溃甚至执行任意代码）。核查结论：项目所有运行时均为 **Node 24.x**（Docker `node:24-alpine`、`.nvmrc` / `edgeone.json` 24.18.0、fnOS 内嵌 Node 24.11.0、Cloudflare Worker / Vercel 平台固定版本），官方公告明确 **Node.js 24 与 22 不受影响**（受影响范围仅为 26.x ≤26.15.0 与 27 alpha ≤27.0.0-alpha.0.3.0），因此无需变更运行时依赖。全部 API 测试通过（含新增安全回归用例），现有 `JSON.parse` 调用均有大小限制或 try/catch 保护。
+- 构建脚本（`build.mjs`、`build-docker.mjs`、`build-edgeone.mjs`）新增**版本门禁**：检测到 Node 26.x < 26.15.1 或 27 alpha < 27.0.0-alpha.0.4.0 时直接中止构建，防止未来误用受影响版本留下风险。
+
+### 修复
+
+- **安全加固**：状态写入与同步数据会过滤畸形数组项并限制 UTF-8 字节数；`/api/update?force=1` 需要管理员登录；自托管运行时不再信任伪造的转发头；上传的 SVG 通过独立响应 CSP 与 `Content-Disposition: attachment` 禁止在本源执行脚本；同步备份导入默认剥离自定义 JS / 页脚 HTML，需管理员显式确认。
+- **稳定性与体验**：修复站点设置面板在自动保存时重置草稿、图标搜索竞态、壁纸亮度检测大图内存占用、非毛玻璃模式下仍启用 `backdrop-filter` 的性能问题；设置面板改为按需加载，生产构建拆分第三方依赖并升级到 Vite 7（`npm audit` 0 漏洞）。
+- **Docker / 构建**：运行时镜像改为非 root 用户；Node 版本门禁改为按数字比较版本号（修复 `26.9.0` 被误判为高于 `26.15.1` 的问题）；开发服务器默认只监听 `127.0.0.1`。
+- **毛玻璃卡片/图标磁贴圆角锯齿与不均匀亮边**：原先毛玻璃的 1px 边框是真实 `border`，与填充、`backdrop-filter` 共用同一个圆角盒。Chromium 在圆角处把描边与模糊裁剪一起抗锯齿，边缘出现锯齿与局部亮斑；而且 1px 边框会让 padding box 内缩，`inset: 0` 的模糊伪元素却继承外圈圆角，角上对不齐。现改为：玻璃元素（`.nav-glass-tile.is-glass`、`.nav-card-glass.is-card-glass`）去掉 `border`，填充与模糊（`blur(var(--card-blur, 14px)) brightness(1.22)`，浅色 `blur(14px)`）保持不变，1px 边框改由 `::after` 的 `box-shadow: inset 0 0 0 1px` 绘制（深色 `rgba(255,255,255,0.3)`、悬停 `0.4`；浅色 `0.6`、悬停 `0.7`），悬停填充色不变。同时移除 `shadow-glow` 里 `0 0 0 1px` 的悬停白圈，只保留柔光。
+
 ## [0.1.3]
 
 ### 变更
@@ -121,7 +141,3 @@
 - 备份恢复：导出/导入 JSON 快照，自动保存到服务端；支持自动识别 FlatNas / Sun-Panel 备份导入。
 - 自定义：自定义 CSS、JS、页脚 HTML、Logo 上传或 URL。
 - 系统状态：浏览器可读取的本机 CPU、内存、存储、网络、电池信息。
-
-[未发布 / Unreleased]: #
-[0.1.1]: #
-[0.1.0]: #

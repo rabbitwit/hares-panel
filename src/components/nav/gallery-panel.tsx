@@ -231,7 +231,12 @@ export function GalleryPanel({ embedded = false }: { embedded?: boolean }) {
                         </DropdownMenuItem>
                         <DropdownMenuItem
                           onClick={async () => {
-                            const ok = await copyText(asset.dataUrl)
+                            // Same-origin assets are stored as relative paths; copy an
+                            // absolute URL so it works when pasted elsewhere.
+                            const absoluteUrl = /^https?:\/\//i.test(asset.dataUrl)
+                              ? asset.dataUrl
+                              : new URL(asset.dataUrl, window.location.origin).href
+                            const ok = await copyText(absoluteUrl)
                             if (ok) {
                               toast.success(
                                 asset.remoteKey ? '图片地址已复制' : '图片 Data URL 已复制',

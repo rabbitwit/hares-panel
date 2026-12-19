@@ -59,7 +59,11 @@ WORKDIR /app
 COPY --from=build /app/server-dist/index.mjs /app/server/index.mjs
 COPY --from=build /app/dist /app/dist
 COPY docker/entrypoint.sh /usr/local/bin/ha-res-entrypoint
-RUN chmod +x /usr/local/bin/ha-res-entrypoint
+RUN chmod +x /usr/local/bin/ha-res-entrypoint \
+    && addgroup -S hares \
+    && adduser -S -D -H -h /app -s /sbin/nologin -G hares hares \
+    && mkdir -p /data/assets \
+    && chown -R hares:hares /data /app
 
 # The container listens on 18000 and exposes the same port, so Docker UIs that
 # prefill ports from EXPOSE (fnOS 飞牛, Synology DSM, Portainer, ...) suggest
@@ -73,6 +77,11 @@ ENV NODE_ENV=production \
 
 VOLUME ["/data"]
 EXPOSE 18000
+
+# Drop privileges: the server only needs write access to /data. When mounting a
+# host directory instead of a named volume, chown it to the container user
+# (uid/gid of the `hares` account) or pass `user:` in compose.
+USER hares
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:'+(process.env.APP_PORT||18000)+'/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"

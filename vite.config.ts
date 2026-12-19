@@ -27,17 +27,31 @@ export default defineConfig({
   },
   server: {
     port: 5173,
-    host: true,
+    // Bind to loopback by default. Exposing the dev server to the LAN requires
+    // an explicit opt-in via VITE_DEV_HOST=0.0.0.0 (or a specific address).
+    host: process.env.VITE_DEV_HOST || '127.0.0.1',
     proxy: apiProxy,
   },
   preview: {
     port: 4173,
+    host: '127.0.0.1',
     proxy: apiProxy,
   },
   build: {
     target: 'es2020',
-    chunkSizeWarningLimit: 1600,
+    chunkSizeWarningLimit: 900,
     rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined
+          if (id.includes('@iconify')) return 'icons'
+          if (id.includes('@radix-ui') || id.includes('lucide-react')) return 'ui'
+          if (id.includes('zod')) return 'validation'
+          // React/router/small libraries stay in the default entry chunk; manual
+          // react/vendor splits create a Rollup circular chunk via commonjsHelpers.
+          return undefined
+        },
+      },
       onwarn(warning, warn) {
         // zod v4 ships @__PURE__ comments that Rollup cannot interpret. They
         // are harmless and only add noise to deployment logs.

@@ -39,6 +39,11 @@ function useSiteEffects() {
     const root = document.documentElement
     root.classList.toggle('dark', config.appearance === 'dark')
     root.style.colorScheme = config.appearance
+    try {
+      localStorage.setItem('hares-theme', config.appearance)
+    } catch {
+      // Storage may be unavailable in private mode; theming still works.
+    }
     const themeColor = document.querySelector('meta[name="theme-color"]')
     themeColor?.setAttribute('content', config.appearance === 'dark' ? '#070a1f' : '#eef2ff')
   }, [config.appearance])

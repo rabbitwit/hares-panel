@@ -44,13 +44,15 @@ function bokehLayer(colors: string[]) {
 export function NavBackground() {
   const config = useAppStore((state) => state.config)
   const gallery = useAppStore((state) => state.gallery)
+  const wallpaperConfig = config.wallpaper
+  const wallpaperKind = wallpaperConfig.type
   const gradientId = useId().replaceAll(':', '')
   const isLight = config.appearance === 'light'
   const [bingUrl, setBingUrl] = useState('')
 
   useEffect(() => {
     let alive = true
-    if (config.wallpaper.type !== 'bing') {
+    if (wallpaperKind !== 'bing') {
       setBingUrl('')
       return
     }
@@ -63,10 +65,10 @@ export function NavBackground() {
     return () => {
       alive = false
     }
-  }, [config.wallpaper.type, config.bingWallpaperUrl])
+  }, [wallpaperKind, config.bingWallpaperUrl])
 
-  const wallpaper = useMemo(() => {
-    const selected = config.wallpaper
+  const selected = wallpaperConfig
+  const wallpaper = (() => {
     if (selected.type === 'preset') {
       const preset = getPreset(selected.presetId)
       return { type: 'preset' as const, preset, css: isLight ? preset.light : preset.dark }
@@ -87,14 +89,17 @@ export function NavBackground() {
       css: selected.url ? `url("${selected.url}")` : '',
       preset: getPreset('nebula'),
     }
-  }, [config.wallpaper, gallery, isLight, bingUrl])
+  })()
+
+  const wallpaperType = wallpaper.type
+  const wallpaperCss = wallpaper.css
 
   // Adapt the nav text colour to the wallpaper. Text never gets a glyph halo --
   // a text-shadow renders as a dark rim around every letter, which reads as a
   // black slab inside the cards. Contrast comes from the ink colour and the pane.
   useEffect(() => {
     const root = document.documentElement
-    const bing = config.wallpaper.type === 'bing'
+    const bing = wallpaperKind === 'bing'
     root.classList.toggle('wallpaper-bing', bing)
 
     const applyInk = (dark: boolean) => {
@@ -103,7 +108,7 @@ export function NavBackground() {
     let alive = true
     let image: HTMLImageElement | null = null
 
-    if (bing || wallpaper.type === 'preset') {
+    if (bing || wallpaperType === 'preset') {
       // Presets ship a matching light/dark variant. Bing uses the same rule so a
       // bright sky behind a dark subject cannot invert the overlay into fog.
       applyInk(!isLight)
@@ -113,10 +118,10 @@ export function NavBackground() {
       }
     }
 
-    const match = /url\(["']?([^"')]+)["']?\)/.exec(wallpaper.css)
+    const match = /url\(["']?([^"')]+)["']?\)/.exec(wallpaperCss)
     const src = match?.[1]
     if (!src) {
-      applyInk(true)
+      applyInk(!isLight)
       return () => {
         alive = false
         root.classList.remove('wallpaper-bing')
@@ -124,33 +129,37 @@ export function NavBackground() {
     }
 
     image = new Image()
+    image.decoding = 'async'
     image.crossOrigin = 'anonymous'
     image.onload = () => {
       if (!alive) return
       try {
+        // A 64×64 thumbnail is plenty to estimate average brightness and avoids
+        // allocating a full-resolution canvas (a 4K photo would be ~132 MB).
+        const thumbSize = 64
         const canvas = document.createElement('canvas')
-        canvas.width = image!.naturalWidth
-        canvas.height = image!.naturalHeight
+        canvas.width = thumbSize
+        canvas.height = thumbSize
         const context = canvas.getContext('2d', { willReadFrequently: true })
         if (context) {
-          context.drawImage(image!, 0, 0)
-          const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data
+          context.drawImage(image!, 0, 0, thumbSize, thumbSize)
+          const pixels = context.getImageData(0, 0, thumbSize, thumbSize).data
           let sum = 0
           let count = 0
-          for (let index = 0; index < pixels.length; index += 40) {
+          for (let index = 0; index < pixels.length; index += 16) {
             sum += 0.299 * pixels[index] + 0.587 * pixels[index + 1] + 0.114 * pixels[index + 2]
             count += 1
           }
-          applyInk(count > 0 ? sum / count < 110 : true)
+          applyInk(count > 0 ? sum / count < 110 : !isLight)
         } else {
-          applyInk(true)
+          applyInk(!isLight)
         }
       } catch {
-        applyInk(true)
+        applyInk(!isLight)
       }
     }
     image.onerror = () => {
-      if (alive) applyInk(true)
+      if (alive) applyInk(!isLight)
     }
     image.src = src
     return () => {
@@ -161,7 +170,7 @@ export function NavBackground() {
         image.onerror = null
       }
     }
-  }, [wallpaper, config.wallpaper.type, isLight])
+  }, [wallpaperType, wallpaperCss, wallpaperKind, isLight])
 
   const waves = wallpaper.preset.waves
   const overlayAlpha = Math.min(100, Math.max(0, config.overlayOpacity)) / 100

@@ -5,7 +5,8 @@
  *   server/index.mjs bundled self-hosted HTTP server
  *   web/             built SPA
  *
- * Called by fnos/build.cmd and fnos/build.sh before fnpack.
+ * Called by fnos/build.cmd, fnos/build.sh and .github/workflows/fnos-release.yml
+ * before fnpack.
  * Override the Node version with HARES_FNOS_NODE_VERSION (e.g. 24.11.0).
  */
 import { spawnSync } from 'node:child_process'

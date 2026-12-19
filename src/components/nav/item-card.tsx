@@ -119,6 +119,7 @@ export function ItemCard({
   const iconRadius = useAppStore((state) => state.config.iconRadius)
   const iconRadiusEnabled = useAppStore((state) => state.config.iconRadiusEnabled)
   const glassEffect = useAppStore((state) => state.config.glassEffect)
+  const glowEffect = useAppStore((state) => state.config.glowEffect)
   const effectiveUrl = resolveItemUrl(item, networkMode)
   const [menuOpen, setMenuOpen] = useState(false)
   const openMenu = useCallback(() => setMenuOpen(true), [])
@@ -136,13 +137,13 @@ export function ItemCard({
   const isEditing = editMode && isAdmin
   const openInNewTab = item.openMode !== 'self'
 
-  const handleActivate = useCallback(() => {
+  const handleActivate = () => {
     if (isEditing) {
       openEditItem(item.id)
       return
     }
     openItem(item)
-  }, [isEditing, item, openEditItem, openItem])
+  }
 
   const copyLink = async () => {
     const url = effectiveUrl || item.url || item.lanUrl
@@ -199,7 +200,7 @@ export function ItemCard({
         radius={iconRadiusEnabled ? iconRadius : 0}
         silhouette={style === 'solid'}
       />
-      {item.badge && style !== 'solid' && (
+      {item.badge && (style === 'icon' || style === 'transparent') && (
         <span className="absolute -right-1.5 -top-1.5 rounded-full border border-foreground/20 bg-gradient-to-r from-violet-500 to-fuchsia-500 px-1.5 py-0.5 text-[8px] font-semibold leading-none text-white shadow-lg">
           {item.badge}
         </span>
@@ -263,6 +264,7 @@ export function ItemCard({
           ? 'nav-card-glass is-card-glass-on-hover'
           : 'border-transparent hover:border-foreground/10 hover:bg-foreground/7',
       ),
+    glowEffect && style !== 'solid' && 'nav-card-glow',
     editMode &&
       style !== 'icon' &&
       'ring-1 ring-foreground/10 ring-offset-0 hover:ring-foreground/25',

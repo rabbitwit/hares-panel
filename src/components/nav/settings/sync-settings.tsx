@@ -18,6 +18,16 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { PanelHeader, SettingsSection, SwitchRow } from './settings-ui'
 import { useAppStore } from '@/store/app-store'
 import { useCloudStore } from '@/store/cloud-store'
@@ -69,7 +79,6 @@ function runtimeLabel(runtime: string | null | undefined): string {
 
 export function SyncSettingsPanel() {
   const status = useCloudStore((state) => state.status)
-  const busy = useCloudStore((state) => state.busy)
   const error = useCloudStore((state) => state.error)
   const token = useCloudStore((state) => state.token)
   const reload = useCloudStore((state) => state.reload)
@@ -95,6 +104,7 @@ export function SyncSettingsPanel() {
   const setIncludeAssets = (value: boolean) => updateConfig({ syncIncludeAssets: value })
   const [syncing, setSyncing] = useState(false)
   const [testing, setTesting] = useState(false)
+  const [confirmOpen, setConfirmOpen] = useState(false)
   const [result, setResult] = useState<CloudSyncResult | null>(null)
 
   const connected = status === 'connected'
@@ -163,6 +173,29 @@ export function SyncSettingsPanel() {
       setSyncing(false)
     }
   }
+
+  const requestSync = () => {
+    if (!remoteUrl.trim()) {
+      toast.error('请输入远端实例的地址')
+      return
+    }
+    if (!password) {
+      toast.error('请输入远端实例的管理员密码')
+      return
+    }
+    if (!sessionToken) {
+      toast.error('请先连接本机服务端并登录')
+      return
+    }
+    setConfirmOpen(true)
+  }
+
+  const confirmSummary =
+    mode === 'upload'
+      ? '远端实例的导航数据将被本机数据覆盖，无法撤销。'
+      : mode === 'download'
+        ? '本机的导航数据将被远端数据覆盖，无法撤销。'
+        : '将比较两端更新时间，用较新一方覆盖较旧一方；若两端同时编辑可能丢失其中一方的修改。'
 
   const directionLabel =
     result?.direction === 'upload'
@@ -271,7 +304,7 @@ export function SyncSettingsPanel() {
             {testing ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <PlugZap className="mr-1.5 h-4 w-4" />}
             测试连接
           </Button>
-          <Button type="button" onClick={() => void runSync('sync')} disabled={running || !connected}>
+          <Button type="button" onClick={requestSync} disabled={running || !connected}>
             {syncing ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <ArrowDownUp className="mr-1.5 h-4 w-4" />}
             执行同步
           </Button>
@@ -477,6 +510,29 @@ export function SyncSettingsPanel() {
           <li>同步会用一端的数据覆盖另一端，操作前建议先在「备份与恢复」导出一份快照。</li>
         </ul>
       </div>
+      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>确认执行实例同步？</AlertDialogTitle>
+            <AlertDialogDescription>
+              {confirmSummary}
+              {includeAssets ? ' 本次还会复制图片对象。' : ' 本次不会复制图片对象，只同步导航文本。'}
+              {' '}操作前建议先在「备份与恢复」导出快照。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                setConfirmOpen(false)
+                void runSync('sync')
+              }}
+            >
+              确认同步
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }

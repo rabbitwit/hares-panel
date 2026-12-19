@@ -56,18 +56,41 @@ export function getDomain(url: string) {
   }
 }
 
+/**
+ * Normalizes a user-supplied link into a safe, clickable URL.
+ *
+ * Only explicit safe schemes and bare hostnames/relative paths are accepted.
+ * Anything else (notably `javascript:` / `data:` / `vbscript:`) is rejected
+ * with an empty string so it can never end up in an `href` or `window.open`.
+ */
 export function normalizeUrl(input: string) {
   const value = input.trim()
   if (!value) return ''
-  if (/^(https?:|mailto:|tel:|ftp:|file:|magnet:|\/|#|data:|blob:)/i.test(value)) return value
-  if (/^[\w-]+(\.[\w-]+)+([/?#].*)?$/.test(value) || /^localhost(:\d+)?(\/.*)?$/.test(value)) {
+  if (/[\u0000-\u001f\u007f]/.test(value)) return ''
+  if (/^(\/(?!\/)|\.{1,2}\/|#|\?)/.test(value)) return value
+  if (value.startsWith('//')) return `https:${value}`
+  if (/^https?:/i.test(value)) {
+    try {
+      const parsed = new URL(value)
+      return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.hostname
+        ? value
+        : ''
+    } catch {
+      return ''
+    }
+  }
+  if (/^(mailto:|tel:|magnet:)/i.test(value)) return value
+  if (
+    /^[\w-]+(\.[\w-]+)+(:\d+)?([/?#].*)?$/.test(value) ||
+    /^localhost(:\d+)?([/?#].*)?$/i.test(value)
+  ) {
     return `https://${value}`
   }
-  return value
+  return ''
 }
 
 export function isPrivateHostname(hostname: string) {
-  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '')
+  const host = hostname.toLowerCase().replace(/^\[|]$/g, '')
   if (!host) return false
   if (host === 'localhost' || host === '::1' || host.endsWith('.local') || host.endsWith('.lan')) return true
   if (/^127\./.test(host)) return true
@@ -75,8 +98,7 @@ export function isPrivateHostname(hostname: string) {
   if (/^192\.168\./.test(host)) return true
   if (/^169\.254\./.test(host)) return true
   if (/^172\.(1[6-9]|2\d|3[01])\./.test(host)) return true
-  if (/^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host)) return true
-  return false
+  return /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host)
 }
 
 export function colorFromString(input: string) {
@@ -116,7 +138,7 @@ function hslToRgb(hue: number, saturation: number, lightness: number) {
   const c = (1 - Math.abs(2 * l - 1)) * s
   const hp = (((hue % 360) + 360) % 360) / 60
   const x = c * (1 - Math.abs((hp % 2) - 1))
-  let rgb: [number, number, number] = [0, 0, 0]
+  let rgb: [number, number, number]
   if (hp < 1) rgb = [c, x, 0]
   else if (hp < 2) rgb = [x, c, 0]
   else if (hp < 3) rgb = [0, c, x]
@@ -219,7 +241,10 @@ export async function downloadDataUrl(filename: string, dataUrl: string) {
   if (/^https?:\/\//i.test(dataUrl)) {
     try {
       const response = await fetch(dataUrl)
-      if (!response.ok) throw new Error('download failed')
+      if (!response.ok) {
+        window.open(dataUrl, '_blank', 'noopener,noreferrer')
+        return
+      }
       const objectUrl = URL.createObjectURL(await response.blob())
       save(objectUrl)
       window.setTimeout(() => URL.revokeObjectURL(objectUrl), 2000)

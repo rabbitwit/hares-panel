@@ -226,5 +226,16 @@ await test('persists the session secret and data across a restart', async () => 
   }
 })
 
+await test('Docker GitHub Actions workflow builds multi-arch image and pushes to Docker Hub', () => {
+  const workflow = fs.readFileSync(path.join(root, '.github/workflows/docker-release.yml'), 'utf8')
+  assert.match(workflow, /tags:\s*\n\s*-\s*'v\*'/)
+  assert.match(workflow, /docker\/build-push-action@v6/)
+  assert.match(workflow, /platforms: linux\/amd64,linux\/arm64/)
+  assert.match(workflow, /push: true/)
+  assert.match(workflow, /DOCKERHUB_USERNAME/)
+  assert.match(workflow, /DOCKERHUB_TOKEN/)
+  assert.match(workflow, /hareswit2265\/hares-panel/)
+})
+
 console.log(`\n${passed} passed, ${failed} failed\n`)
 if (failed > 0) process.exitCode = 1

@@ -153,7 +153,7 @@ export function LoginPage() {
 
             <form onSubmit={submit} className="relative mt-7 space-y-4">
               {!authReady && (
-                <div className="flex items-start gap-2 rounded-xl border border-amber-400/25 bg-amber-400/10 px-3 py-2.5 text-[11px] leading-relaxed text-amber-200">
+                <div className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-[11px] leading-relaxed text-amber-700 dark:border-amber-400/25 dark:bg-amber-400/10 dark:text-amber-200">
                   <KeyRound className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                   服务端尚未设置 ADMIN_PASSWORD，请在部署平台添加环境变量后重新部署。
                 </div>

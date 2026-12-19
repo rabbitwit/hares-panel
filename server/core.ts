@@ -71,6 +71,10 @@ export interface ApiConfig {
   updateChecker?: (options: { force?: boolean }) => Promise<LatestRelease>
   /** Injectable fetch for cross-instance sync tests. */
   syncFetch?: typeof fetch
+  /** Peer address from the Node server; when set it is the only trusted client IP. */
+  clientIp?: string
+  /** Trust X-Forwarded-* headers (set when running behind a reverse proxy). */
+  trustProxy?: boolean
 }
 
 const DEFAULT_STATE_MAX_BYTES = 8 * 1024 * 1024
@@ -161,12 +165,21 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+const SECURITY_HEADERS: Record<string, string> = {
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'strict-origin-when-cross-origin',
+  'x-frame-options': 'DENY',
+  'content-security-policy': "frame-ancestors 'none'; object-src 'none'; base-uri 'self'",
+  'permissions-policy': 'camera=(), microphone=(), geolocation=()',
+}
+
 function json(status: number, body: unknown, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
       'content-type': 'application/json; charset=utf-8',
       'cache-control': 'no-store',
+      ...SECURITY_HEADERS,
       ...headers,
     },
   })
@@ -284,20 +297,21 @@ export function sanitizeState(value: unknown): Record<string, unknown> | null {
   delete config.showAnnouncement
   delete config.announcementText
   config.defaultOpenMode = config.defaultOpenMode === 'self' ? 'self' : 'new'
-  const items = (value.items as unknown[]).map((item) => {
-    if (!isRecord(item)) return item
-    const next = { ...item }
-    delete next.windowWidth
-    delete next.windowHeight
-    next.openMode = next.openMode === 'self' ? 'self' : 'new'
-    return next
-  })
+  const items = (value.items as unknown[])
+    .filter(isRecord)
+    .map((item) => {
+      const next = { ...item }
+      delete next.windowWidth
+      delete next.windowHeight
+      next.openMode = next.openMode === 'self' ? 'self' : 'new'
+      return next
+    })
   return {
     config,
-    groups: value.groups,
+    groups: (value.groups as unknown[]).filter(isRecord),
     items,
-    searchEngines: value.searchEngines,
-    gallery: value.gallery,
+    searchEngines: (value.searchEngines as unknown[]).filter(isRecord),
+    gallery: (value.gallery as unknown[]).filter(isRecord),
   }
 }
 
@@ -359,10 +373,33 @@ export function publicState(
   }
 }
 
-function requestIp(request: Request): string {
+function requestIp(request: Request, config: ApiConfig): string {
+  // Only trust forwarding headers when the operator explicitly opted in (for
+  // example when Docker sits behind a reverse proxy). Without TRUST_PROXY the
+  // socket peer address is authoritative, so clients cannot spoof X-Forwarded-For.
+  if (config.trustProxy) {
+    const forwarded =
+      request.headers.get('x-real-ip')?.trim() ||
+      request.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
+    if (forwarded) return forwarded
+  }
+  if (config.clientIp) return config.clientIp
+  const runtime = config.runtime ?? ''
+  if (runtime === 'docker' || runtime === 'fnos') return 'local'
+  if (runtime === 'cloudflare-workers') {
+    return request.headers.get('cf-connecting-ip')?.trim() || 'unknown'
+  }
+  if (runtime === 'vercel' || runtime === 'edgeone' || config.trustProxy) {
+    return (
+      request.headers.get('x-real-ip')?.trim() ||
+      request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
+      'unknown'
+    )
+  }
+  // Unknown runtime (tests and custom servers): accept platform headers.
   return (
-    request.headers.get('cf-connecting-ip') ||
-    request.headers.get('x-real-ip') ||
+    request.headers.get('cf-connecting-ip')?.trim() ||
+    request.headers.get('x-real-ip')?.trim() ||
     request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
     'unknown'
   )
@@ -460,10 +497,14 @@ async function handleHealth(config: ApiConfig): Promise<Response> {
   }
 }
 
-async function handleUpdate(config: ApiConfig, url: URL): Promise<Response> {
+async function handleUpdate(request: Request, config: ApiConfig, url: URL): Promise<Response> {
   const requested = url.searchParams.get('current')?.trim() ?? ''
   const currentVersion = requested ? normalizeVersion(requested) : null
   const force = url.searchParams.get('force') === '1'
+  if (force) {
+    const unauthorized = await requireAuth(request, config)
+    if (unauthorized) return unauthorized
+  }
   const updateChecker = config.updateChecker ?? getLatestRelease
 
   let latest: LatestRelease
@@ -485,6 +526,7 @@ async function handleUpdate(config: ApiConfig, url: URL): Promise<Response> {
     source: latest.source,
     publishedAt: latest.publishedAt,
     checkedAt: latest.checkedAt,
+    changelog: latest.changelog ?? null,
     updateAvailable: currentVersion
       ? compareVersions(latest.latestVersion, currentVersion) > 0
       : null,
@@ -498,7 +540,7 @@ async function handleLogin(request: Request, config: ApiConfig): Promise<Respons
   if (!config.adminPassword) {
     return json(503, { error: 'no_password', message: '尚未设置 ADMIN_PASSWORD 环境变量' })
   }
-  const ip = requestIp(request)
+  const ip = requestIp(request, config)
   if (tooManyAttempts(ip)) {
     return json(429, { error: 'rate_limited', message: '尝试次数过多，请稍后再试' })
   }
@@ -658,7 +700,7 @@ async function handleState(request: Request, config: ApiConfig, url: URL): Promi
       return json(400, { error: 'invalid_state', message: '导航数据格式不正确' })
     }
     const serialized = JSON.stringify(data)
-    if (serialized.length > max) {
+    if (encoder.encode(serialized).byteLength > max) {
       return json(413, { error: 'too_large', message: '导航数据超过大小限制' })
     }
     try {
@@ -681,11 +723,71 @@ async function handleState(request: Request, config: ApiConfig, url: URL): Promi
  * and keeps every deployment (Docker, Workers, Vercel, EdgeOne) on the same
  * code path.
  *
- * Any HTTP(S) endpoint the administrator configures is accepted, so self-hosted
- * Bing wallpaper services work too. The upstream JSON is read and reduced to a
- * single image URL (never the raw content), so the endpoint stays a narrow
- * wallpaper proxy rather than a general-purpose open relay.
+ * Only well-known Bing wallpaper providers are accepted for anonymous calls.
+ * A non-allowlisted endpoint (e.g. a self-hosted instance) must either be
+ * configured by the administrator as `config.bingWallpaperUrl` or be requested
+ * with a valid admin token. Redirects are followed manually and re-validated on
+ * every hop so the proxy cannot be pointed at internal services.
  */
+const BING_ENDPOINT_HOSTS = [
+  'api.bimg.cc',
+  'bing.xinac.net',
+  'bing.com',
+  'cn.bing.com',
+  'www.bing.com',
+]
+
+function isAllowlistedBingHost(hostname: string) {
+  const host = hostname.toLowerCase()
+  return BING_ENDPOINT_HOSTS.some((allowed) => host === allowed || host.endsWith(`.${allowed}`))
+}
+
+function isBlockedBingAddress(hostname: string) {
+  const host = hostname.toLowerCase().replace(/^\[|]$/g, '')
+  if (!host || host === '0.0.0.0' || host === '::' || host === '::1') return true
+  if (host === 'localhost' || host.endsWith('.localhost')) return true
+  if (/^169\.254\./.test(host)) return true
+  if (/^(fe80:|fc00:|fd00:)/i.test(host)) return true
+  return /^::ffff:(127\.|169\.254\.)/i.test(host)
+}
+
+async function isBingEndpointAllowed(
+  endpoint: URL,
+  request: Request,
+  config: ApiConfig,
+): Promise<boolean> {
+  if (endpoint.protocol !== 'https:' && endpoint.protocol !== 'http:') return false
+  if (isBlockedBingAddress(endpoint.hostname)) return false
+  if (isAllowlistedBingHost(endpoint.hostname)) return true
+
+  const token = bearerToken(request)
+  if (token && (await verifyToken(token, config))) return true
+
+  if (config.state) {
+    try {
+      const stored = await config.state.getState()
+      const data = stored?.data
+      if (
+        isRecord(data) &&
+        isRecord(data.config) &&
+        typeof data.config.bingWallpaperUrl === 'string'
+      ) {
+        const configured = data.config.bingWallpaperUrl.trim()
+        if (configured) {
+          try {
+            if (new URL(configured).toString() === endpoint.toString()) return true
+          } catch {
+            // Ignore a malformed configured URL: it simply is not allowed.
+          }
+        }
+      }
+    } catch {
+      // If the stored config cannot be read, fall back to the allowlist only.
+    }
+  }
+  return false
+}
+
 async function handleBingWallpaper(
   request: Request,
   config: ApiConfig,
@@ -694,32 +796,62 @@ async function handleBingWallpaper(
   if (request.method !== 'GET') return json(405, { error: 'method_not_allowed' })
 
   const DEFAULT_ENDPOINT = 'https://api.bimg.cc/today'
+  const MAX_REDIRECTS = 3
+  const MAX_JSON_BYTES = 256 * 1024
 
   const requested = url.searchParams.get('url')?.trim() ?? ''
-  let endpoint = DEFAULT_ENDPOINT
-  if (requested) {
-    let parsed: URL
-    try {
-      parsed = new URL(requested)
-    } catch {
-      return json(400, { error: 'bad_url', message: '壁纸接口地址格式不正确' })
-    }
-    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-      return json(400, { error: 'bad_url', message: '壁纸接口地址只支持 http 或 https' })
-    }
-    endpoint = parsed.toString()
+  let endpoint: URL
+  try {
+    endpoint = new URL(requested || DEFAULT_ENDPOINT)
+  } catch {
+    return json(400, { error: 'bad_url', message: '壁纸接口地址格式不正确' })
+  }
+  if (endpoint.protocol !== 'https:' && endpoint.protocol !== 'http:') {
+    return json(400, { error: 'bad_url', message: '壁纸接口地址只支持 http 或 https' })
+  }
+  if (!(await isBingEndpointAllowed(endpoint, request, config))) {
+    return json(403, {
+      error: 'endpoint_not_allowed',
+      message: '该壁纸接口地址未被允许；请由管理员在设置中配置，或登录后再试',
+    })
   }
 
   const fetcher = config.syncFetch ?? fetch
-  let upstream: Response
-  try {
-    upstream = await fetcher(endpoint, {
-      redirect: 'follow',
-      headers: { accept: 'application/json', 'user-agent': 'hares-panel/1' },
-      signal: AbortSignal.timeout(15_000),
-    })
-  } catch {
-    return json(502, { error: 'upstream_unreachable', message: '无法连接必应壁纸接口' })
+  let current = endpoint
+  let upstream: Response | null = null
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+    try {
+      upstream = await fetcher(current.toString(), {
+        redirect: 'manual',
+        headers: { accept: 'application/json', 'user-agent': 'hares-panel/1' },
+        signal: AbortSignal.timeout(15_000),
+      })
+    } catch {
+      return json(502, { error: 'upstream_unreachable', message: '无法连接必应壁纸接口' })
+    }
+    if (upstream.status >= 300 && upstream.status < 400) {
+      const location = upstream.headers.get('location')
+      if (!location) break
+      let next: URL
+      try {
+        next = new URL(location, current)
+      } catch {
+        return json(502, { error: 'upstream_redirect', message: '必应壁纸接口重定向地址无效' })
+      }
+      if (!(await isBingEndpointAllowed(next, request, config))) {
+        return json(403, {
+          error: 'endpoint_not_allowed',
+          message: '必应壁纸接口重定向到了不允许的地址',
+        })
+      }
+      current = next
+      upstream = null
+      continue
+    }
+    break
+  }
+  if (!upstream) {
+    return json(502, { error: 'upstream_redirect', message: '必应壁纸接口重定向次数过多' })
   }
 
   if (!upstream.ok) {
@@ -733,12 +865,21 @@ async function handleBingWallpaper(
   if (!contentType.includes('json')) {
     // `format=jpg` style responses redirect straight to the image; the final URL
     // is what callers want.
-    return json(200, { url: upstream.url }, { 'cache-control': 'public, max-age=1800' })
+    return json(200, { url: current.toString() }, { 'cache-control': 'public, max-age=1800' })
   }
 
+  let text: string
+  try {
+    text = await upstream.text()
+  } catch {
+    return json(502, { error: 'upstream_bad_json', message: '必应壁纸接口返回了无法识别的数据' })
+  }
+  if (encoder.encode(text).byteLength > MAX_JSON_BYTES) {
+    return json(502, { error: 'upstream_too_large', message: '必应壁纸接口返回的数据过大' })
+  }
   let payload: unknown
   try {
-    payload = await upstream.json()
+    payload = JSON.parse(text)
   } catch {
     return json(502, { error: 'upstream_bad_json', message: '必应壁纸接口返回了无法识别的数据' })
   }
@@ -785,7 +926,7 @@ async function handleAssets(request: Request, config: ApiConfig, url: URL): Prom
       return json(400, { error: 'bad_request', message: '无法读取上传内容' })
     }
     const file = form.get('file')
-    if (!(file instanceof Blob) || typeof file.size !== 'number') {
+    if (!(file instanceof Blob)) {
       return json(400, { error: 'missing_file', message: '请选择要上传的图片' })
     }
     const contentType = (file.type || 'application/octet-stream').toLowerCase()
@@ -828,12 +969,23 @@ async function handleAssets(request: Request, config: ApiConfig, url: URL): Prom
     try {
       const asset = await config.assets.getAsset(key)
       if (!asset) return json(404, { error: 'not_found' })
+      const contentType = asset.contentType || contentTypeFromKey(key)
+      const isSvg = contentType.toLowerCase().includes('svg')
       return new Response(request.method === 'HEAD' ? null : asset.bytes, {
         status: 200,
         headers: {
-          'content-type': asset.contentType || contentTypeFromKey(key),
+          ...SECURITY_HEADERS,
+          'content-type': contentType,
           'content-length': String(asset.bytes.byteLength),
           'cache-control': 'public, max-age=31536000, immutable',
+          // Uploaded SVG can contain script; when opened directly it must not
+          // execute in our origin. `<img>` rendering ignores these headers.
+          ...(isSvg
+            ? {
+                'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+                'content-disposition': 'attachment; filename="asset.svg"',
+              }
+            : {}),
         },
       })
     } catch {
@@ -910,7 +1062,7 @@ export async function handleApi(request: Request, config: ApiConfig): Promise<Re
     }
     if (path === '/api/update') {
       if (request.method !== 'GET') return json(405, { error: 'method_not_allowed' })
-      return await handleUpdate(config, url)
+      return await handleUpdate(request, config, url)
     }
     if (path === '/api/login') {
       if (request.method !== 'POST') return json(405, { error: 'method_not_allowed' })

@@ -55,6 +55,26 @@ export function useCloudAutoSave() {
   useEffect(() => {
     if (status !== 'connected') return
     let timer: number | undefined
+    let pending = false
+    const save = () => {
+      pending = false
+      void (async () => {
+        const previousError = useCloudStore.getState().error
+        const ok = await useCloudStore.getState().push()
+        const nextError = useCloudStore.getState().error
+        if (!ok && nextError && nextError !== previousError) {
+          toast.error(nextError)
+        }
+      })()
+    }
+    const flush = () => {
+      if (!pending) return
+      if (timer) window.clearTimeout(timer)
+      save()
+    }
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') flush()
+    }
     const unsubscribe = useAppStore.subscribe((state, previous) => {
       const changed =
         state.config !== previous.config ||
@@ -65,19 +85,17 @@ export function useCloudAutoSave() {
       if (!changed) return
       if (useCloudStore.getState().applyingRemote) return
       if (timer) window.clearTimeout(timer)
-      timer = window.setTimeout(() => {
-        void (async () => {
-          const previousError = useCloudStore.getState().error
-          const ok = await useCloudStore.getState().push()
-          const nextError = useCloudStore.getState().error
-          if (!ok && nextError && nextError !== previousError) {
-            toast.error(nextError)
-          }
-        })()
-      }, 1500)
+      pending = true
+      timer = window.setTimeout(save, 1500)
     })
+    // Closing the tab or switching away should not drop the last edit waiting
+    // on the debounce timer.
+    window.addEventListener('pagehide', flush)
+    document.addEventListener('visibilitychange', onVisibilityChange)
     return () => {
       if (timer) window.clearTimeout(timer)
+      window.removeEventListener('pagehide', flush)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
       unsubscribe()
     }
   }, [status])

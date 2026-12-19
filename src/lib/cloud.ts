@@ -29,6 +29,11 @@ export interface CloudState {
   updatedAt: number
 }
 
+interface RawCloudState {
+  data?: unknown
+  updatedAt?: unknown
+}
+
 export type CloudUpdateSource = 'docker-hub' | 'github' | 'docker-hub+github'
 
 export interface CloudUpdateInfo {
@@ -39,6 +44,7 @@ export interface CloudUpdateInfo {
   source: CloudUpdateSource
   publishedAt: number | null
   checkedAt: number
+  changelog: string | null
   updateAvailable: boolean | null
 }
 
@@ -131,33 +137,16 @@ async function requestOnce<T>(path: string, options: RequestOptions): Promise<T>
   const { timeoutMs = 12_000, headers, ...init } = options
   const controller = new AbortController()
   const timer = window.setTimeout(() => controller.abort(), timeoutMs)
+  let response: Response
+  let text: string
   try {
-    const response = await fetch(`${CLOUD_API_BASE}${path}`, {
+    response = await fetch(`${CLOUD_API_BASE}${path}`, {
       ...init,
       headers: { accept: 'application/json', ...(headers as Record<string, string> | undefined) },
       signal: controller.signal,
     })
-    const text = await response.text()
-    let payload: Record<string, unknown> | null = null
-    try {
-      payload = text ? (JSON.parse(text) as Record<string, unknown>) : null
-    } catch {
-      payload = null
-    }
-    if (!response.ok) {
-      const code = typeof payload?.error === 'string' ? payload.error : 'http_error'
-      const message =
-        typeof payload?.message === 'string'
-          ? payload.message
-          : `服务端请求失败（${response.status}）`
-      throw new CloudApiError(response.status, code, message)
-    }
-    if (!payload) {
-      throw new CloudApiError(response.status, 'bad_response', '服务端返回了无法识别的数据')
-    }
-    return payload as T
+    text = await response.text()
   } catch (error) {
-    if (error instanceof CloudApiError) throw error
     if (error instanceof DOMException && error.name === 'AbortError') {
       throw new CloudApiError(0, 'timeout', '请求超时，请稍后重试')
     }
@@ -165,6 +154,26 @@ async function requestOnce<T>(path: string, options: RequestOptions): Promise<T>
   } finally {
     window.clearTimeout(timer)
   }
+
+  let payload: Record<string, unknown> | null
+  try {
+    payload = text ? (JSON.parse(text) as Record<string, unknown>) : null
+  } catch {
+    payload = null
+  }
+  if (!response.ok) {
+    const errorPayload = payload ?? {}
+    const code = typeof errorPayload.error === 'string' ? errorPayload.error : 'http_error'
+    const message =
+      typeof errorPayload.message === 'string'
+        ? errorPayload.message
+        : `服务端请求失败（${response.status}）`
+    throw new CloudApiError(response.status, code, message)
+  }
+  if (!payload) {
+    throw new CloudApiError(response.status, 'bad_response', '服务端返回了无法识别的数据')
+  }
+  return payload as T
 }
 
 async function api<T>(path: string, options: RequestOptions = {}): Promise<T> {
@@ -235,10 +244,14 @@ export async function probeCloudHealth(): Promise<{ info: CloudHealth | null; er
 export async function getCloudUpdate(
   currentVersion: string,
   options: { force?: boolean } = {},
+  token?: string,
 ): Promise<CloudUpdateInfo> {
   const query = new URLSearchParams({ current: currentVersion })
   if (options.force) query.set('force', '1')
-  return api<CloudUpdateInfo>(`/update?${query.toString()}`, { timeoutMs: 15_000 })
+  return api<CloudUpdateInfo>(`/update?${query.toString()}`, {
+    timeoutMs: 15_000,
+    headers: token ? { authorization: `Bearer ${token}` } : undefined,
+  })
 }
 
 export async function cloudLogin(password: string): Promise<CloudSession> {
@@ -259,21 +272,22 @@ export async function refreshCloudSession(token: string): Promise<CloudSession> 
 }
 
 export async function fetchCloudState(token?: string): Promise<CloudState | null> {
+  let result: RawCloudState
   try {
-    const result = await api<CloudState>(token ? '/state?full=1' : '/state', {
+    result = await api<RawCloudState>(token ? '/state?full=1' : '/state', {
       headers: token ? { authorization: `Bearer ${token}` } : undefined,
       timeoutMs: 12_000,
     })
-    if (!result || typeof result.data !== 'object' || result.data === null) {
-      throw new CloudApiError(0, 'bad_state', '服务端数据格式不正确')
-    }
-    return {
-      data: result.data,
-      updatedAt: typeof result.updatedAt === 'number' ? result.updatedAt : Date.now(),
-    }
   } catch (error) {
     if (error instanceof CloudApiError && error.status === 404) return null
     throw error
+  }
+  if (!result || typeof result.data !== 'object' || result.data === null) {
+    throw new CloudApiError(0, 'bad_state', '服务端数据格式不正确')
+  }
+  return {
+    data: result.data as AppData,
+    updatedAt: typeof result.updatedAt === 'number' ? result.updatedAt : Date.now(),
   }
 }
 

@@ -19,8 +19,6 @@ src-tauri/gen
 .tmp
 .build-tmp
 .env*
-.vercel
-.env*
 .claude
 .agents
 .agents/*
@@ -29,7 +27,7 @@ skills-lock.json
 .nvmrc
 !.env.example
 .compose.deploy.yml
-docs/docker-release.local.md
+docs/
 .monkeycode
 .monkeycode/*
 .ohmyagent
@@ -39,3 +37,4 @@ fnos/app/runtime/
 fnos/app/server/
 fnos/app/web/
 fnos/hares-panel.fpk
+/release/

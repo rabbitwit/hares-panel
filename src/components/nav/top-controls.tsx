@@ -19,8 +19,8 @@ import type { NetworkMode } from '@/types'
 
 const networkOptions: Array<{ value: NetworkMode; label: string; hint: string }> = [
   { value: 'auto', label: '自动识别', hint: '根据当前访问地址自动选择' },
-  { value: 'internal', label: '优先内网', hint: '优先打开内网地址' },
-  { value: 'external', label: '优先外网', hint: '优先打开公网地址' },
+  { value: 'internal', label: '优先内网', hint: '始终使用卡片的内网地址' },
+  { value: 'external', label: '优先外网', hint: '始终使用卡片的外网地址' },
 ]
 
 export function TopControls() {
@@ -79,7 +79,10 @@ export function TopControls() {
             ))}
             <DropdownMenuSeparator />
             <div className="px-2.5 py-1.5 text-[11px] leading-relaxed text-muted-foreground">
-              当前页面被识别为{network === 'internal' ? '内网' : '外网'}环境。卡片右键菜单可直接选择内外网地址。
+              当前{config.networkMode === 'auto'
+                ? `页面被识别为${network === 'internal' ? '内网' : '外网'}环境`
+                : `已手动指定使用${network === 'internal' ? '内网' : '外网'}地址`}
+              。卡片右键菜单可直接选择内外网地址。
             </div>
           </DropdownMenuContent>
         </DropdownMenu>

@@ -527,7 +527,9 @@ cloud-functions/api/[[default]].js   # 由 npm run build 生成，需随仓库�
 }
 ```
 
-> `nodeVersion` 只控制**构建环境**，不会改变 Node Function 运行时。EdgeOne 已预装 `24.18.0`；本仓库同时提供 `.nvmrc`（`24.18.0`），构建日志会打印 `[build] Node v...`，可确认实际版本。如果控制台项目设置仍是 22.x，请在「项目设置 → Node.js 版本」选择 `24.18.0` 后重新部署；旧部署不会自动切换。Node Function 运行时由平台固定（文档标注 v20.x，实际以 `/api/health` 的 `platform` 为准），与构建版本无关。
+> `nodeVersion` 只控制**构建环境**，不会改变 Node Function 运行时。EdgeOne 已预装 `24.18.18.0`；本仓库同时提供 `.nvmrc`（`24.18.0`），构建日志会打印 `[build] Node v...`，可确认实际版本。如果控制台项目设置仍是 22.x，请在「项目设置 → Node.js 版本」选择 `24.18.0` 后重新部署；旧部署不会自动切换。Node Function 运行时由平台固定（文档标注 v20.x，实际以 `/api/health` 的 `platform` 为准），与构建版本无关。
+
+> **Node.js 版本安全要求（CVE-2026-143945）**：Node.js 26.x < 26.15.1 与 27 alpha < 27.0.0-alpha.0.4.0 的 `JSON.parse` 存在严重内存破坏漏洞（畸形深层嵌套 JSON 可导致进程崩溃甚至远程代码执行）。**不要**使用这些版本构建或运行本项目；请保持 **Node 24.x**（官方公告确认 24 与 22 不受影响）。仓库构建脚本已内置版本门禁，误用受影响版本会直接中止构建。
 
 本地构建：
 
@@ -676,12 +678,13 @@ node tests/edgeone.test.mjs
 
 适合 NAS、家用服务器或云主机。镜像只运行 Node 服务，**不内置反向代理**：
 
-> 需要从 Docker Hub 拉取镜像部署时，可参考 [Docker Hub 部署说明](docker-hub/README.md) 和 [docker-compose.yml](docker-hub/docker-compose.yml)。
+> 需要从 Docker Hub 拉取镜像部署时，可参考 [Docker Hub 部署说明](docker-hub/README.md) 和 [docker-compose.yml](docker-hub/docker-compose.yml)。官方镜像由 GitHub Actions 在推送 `v*` 标签时构建 `linux/amd64` + `linux/arm64` 并推送到 Docker Hub（`.github/workflows/docker-release.yml`）。
 
 - **Node 24 服务端**：提供 SPA 与 `/api/*`，状态和图片写入 `/data`；
 - **面板直连端口**：宿主机 `18000` 与容器 `18000` 一致，不占用 80/443；
 - **首次启动自动生成管理员密码**：未设置 `ADMIN_PASSWORD` 时写入 `/data/admin-password`，并打印到容器日志；
 - **公网 HTTPS**：请使用 NAS 上已有的 Nginx / Caddy / 路由器反向代理到 `http://<NAS IP>:18000`。本项目不管理宿主机反代，也不处理证书。
+- **非 root 运行**：镜像默认使用内置用户 `hares`（无登录 shell）运行，仅需 `/data` 可写。命名卷首次挂载会自动继承镜像内 `/data` 的属主；若改用宿主机目录绑定挂载，请先执行 `chown -R <uid>:<gid> ./data`（容器内 `id hares` 可查看 uid/gid），或在 `docker-compose.yml` 中显式指定 `user:`。
 
 ### 端口规划
 
@@ -801,7 +804,7 @@ docker run -d --name hares-panel --restart unless-stopped \
 
 > 从旧的 Docker 版 `.fpk` 迁移：先卸载旧应用（可选择保留数据），再安装本原生包。
 
-重新打包需要 **Node.js 24** 和 [fnpack](https://developer.fnnas.com/docs/cli/fnpack/)：在 `fnos/` 目录执行 `.\build.cmd -Fnpack <fnpack.exe>`（Windows）或 `FNPACK=<fnpack> ./build.sh`（Linux/macOS）。打包脚本会构建前端/服务端并下载 Linux Node 运行时打进 `.fpk`，详见 [fnos/README.md](../fnos/README.md)。
+官方 `.fpk` 由 GitHub Actions 在推送 `v*` 标签时自动构建并发布到 [GitHub Releases](https://github.com/rabbitwit/hares-panel/releases)：直接下载 `hares-panel-vX.Y.Z.fpk` 在应用中心手动安装即可，无需本地打包。工作流位于 `.github/workflows/fnos-release.yml`；如需签名包，可在仓库 Actions Secrets 配置 `FNPACK_KEY` / `FNPACK_CERT`，未配置时使用 `fnpack build --nosign` 构建。本地开发调试仍可使用 `fnos/` 下的 `build.cmd` / `build.sh`，详见 [fnos/README.md](../fnos/README.md)。
 
 ### 环境变量
 

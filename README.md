@@ -1,6 +1,6 @@
-<div align=center>
+<div style="text-align: center">
 
-<img src="./public/logo-mark.svg" width="100" height="100" />
+<img src="./public/logo-mark.svg" alt="Hares-Panel" width="100" height="100" />
 
 # Hares-Panel
 
@@ -28,7 +28,7 @@ Hares-Panel 是一个面向 NAS、家庭服务器和云主机的导航首页。�
 | 自动图标 | 优先读取目标网站自身 favicon；失败时使用 [favicon-api](https://github.com/xinac721/favicon-api) |
 | 服务端存储 | 导航数据保存到 Cloudflare KV / D1、Vercel Upstash Redis、EdgeOne Blob 或 Docker 本地文件；启动即从 API 读取 |
 | 对象存储 | 图片与图标保存到 Cloudflare R2（或未绑 R2 时回退到 KV）、Vercel Blob、EdgeOne Blob 或 Docker 本地 `assets/`，数据库只存 URL 与对象 key |
-| 自托管 | Docker 一键部署，直连高位端口（默认 18000）；状态与图片持久化到 `./data` |
+| 自托管 | Docker 一键部署，直连高位端口（默认 18000）；容器以非 root 用户运行，状态与图片持久化到 `./data` |
 | 版本更新 | 「关于」页自动检查 Docker Hub 镜像与 GitHub 源码版本，发现新版本时显示提示和升级入口 |
 | 管理员认证 | 密码来自环境变量 `ADMIN_PASSWORD`；HMAC 签名令牌，7 天滑动有效期（访问自动续期） |
 | 个人资料 | 管理员可自定义头像与显示名称，支持图片 URL、本地上传或图库引用，显示在右上角账户菜单 |
@@ -39,7 +39,7 @@ Hares-Panel 是一个面向 NAS、家庭服务器和云主机的导航首页。�
 
 ## 技术栈
 
-- **React 18 + TypeScript + Vite 5**
+- **React 18 + TypeScript + Vite 7**
 - **Tailwind CSS 3.4 + shadcn/ui（Radix UI）**
 - **Zustand 5**（内存状态 + 登录令牌持久化）
 - **React Router 7**（HashRouter）
@@ -62,11 +62,11 @@ Hares-Panel 是一个面向 NAS、家庭服务器和云主机的导航首页。�
 - **公开访问**：`GET /api/state` 返回导航内容，管理凭据与管理员个人资料永不返回；关闭「公开访问」时只返回登录页配置与空内容。
 - **初始化**：新部署没有数据时显示初始化页，管理员登录后写入内置示例数据，随后可自由修改。
 
-<p align="center">
-  <img src="docs/setup.png" width="32%" alt="站点初始化" />
-  <img src="docs/cloud-login.png" width="32%" alt="管理员登录" />
-  <img src="docs/cloud-mode.png" width="32%" alt="服务端与账号设置" />
-</p>
+<div style="text-align: center">
+  <img src="docs/setup.png" style="width: 32%" alt="站点初始化" />
+  <img src="docs/cloud-login.png" style="width: 32%" alt="管理员登录" />
+  <img src="docs/cloud-mode.png" style="width: 32%" alt="服务端与账号设置" />
+</div>
 
 ```
 src/
@@ -279,7 +279,18 @@ KV / D1 / Redis / EdgeOne Blob / Docker 本地文件中保存的是**一份完�
 - 版本提示按已发布的语义化版本号比较；同一版本号重新构建镜像（例如只更新基础镜像）不会单独提示。
 - 检查需要服务端能访问 `hub.docker.com`、`raw.githubusercontent.com` 或 `cdn.jsdelivr.net`；内网隔离环境可在「关于」页手动重试。
 - Docker 升级：`docker compose pull && docker compose up -d`（升级不会删除 `./data`）。
-- 飞牛应用：在应用中心升级 `.fpk`；Cloudflare / Vercel / EdgeOne：拉取新代码后重新部署。
+- 飞牛应用：从 GitHub Releases 下载最新 `.fpk` 并在应用中心升级；Cloudflare / Vercel / EdgeOne：拉取新代码后重新部署。
+
+### 发布新版本（维护者）
+
+1. 更新 `CHANGELOG.md` 以及 `package.json`、`package-lock.json`、`fnos/manifest` 中的版本号，提交并推送。
+2. 推送与版本号一致的 `v*` 标签（例如 `v0.1.4`），由 GitHub Actions 自动发布：
+   - `.github/workflows/docker-release.yml`：构建 `linux/amd64` + `linux/arm64` 镜像并推送到 Docker Hub（稳定版同时更新 `:latest`，预发布版不会覆盖 `latest`）；
+   - `.github/workflows/fnos-release.yml`：构建 `hares-panel-vX.Y.Z.fpk` 并上传到 GitHub Releases。
+3. 仓库需要在 **Settings → Secrets and variables → Actions** 配置：
+   - `DOCKERHUB_USERNAME`、`DOCKERHUB_TOKEN`：Docker Hub 用户名与访问令牌（必填）；
+   - `FNPACK_KEY`、`FNPACK_CERT`：fnOS 开发者私钥与证书 PEM（可选，用于签名 `.fpk`）；
+   - 可选仓库变量 `DOCKERHUB_IMAGE`：覆盖默认镜像名 `hareswit2265/hares-panel`。
 
 ## 常见问题
 
